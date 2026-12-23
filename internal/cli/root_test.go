@@ -59,3 +59,22 @@ func TestLocal(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestListenAndPreview(t *testing.T) {
+	d := t.TempDir()
+	run(t, d, "config", "init", "lab", "--demo")
+	run(t, d, "demo", "receive", "--id", "m", "-m", "hi")
+	target := "alice@s.whatsapp.net"
+	if got := run(t, d, "send", "-u", target, "-m", "hey", "--reply-to", "m", "--dry-run"); !strings.Contains(got, "dry_run") {
+		t.Fatal(got)
+	}
+	if _, e := invoke(d, "send", "-u", target, "-m", "hey", "--reply-to", "other", "--dry-run"); e == nil || ExitCode(e) != 5 {
+		t.Fatal(e)
+	}
+	if got := run(t, d, "listen", target, "--after", "0", "--timeout", "1"); !strings.Contains(got, "hi") {
+		t.Fatal(got)
+	}
+	if _, e := invoke(d, "listen", target, "--after", "2"); e == nil || ExitCode(e) != 6 {
+		t.Fatal(e)
+	}
+}

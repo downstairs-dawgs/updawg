@@ -1,0 +1,190 @@
+package device
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/downstairs-dawgs/updawg/internal/inbox"
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
+	"golang.org/x/sys/unix"
+)
+
+func Lock(s *inbox.Store, name string) (func(), error) {
+	f, e := os.OpenFile(filepath.Join(s.Dir, name+".lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if e != nil {
+		return nil, e
+	}
+	if e = unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); e != nil {
+		f.Close()
+		return nil, errors.New(name + " already in use")
+	}
+	return func() { f.Close() }, nil
+}
+
+type Request struct{ Op, Chat, Text, Quote string }
+type Result struct {
+	Connected bool   `json:"connected"`
+	ID        string `json:"id,omitempty"`
+	Chat      string `json:"chat_id,omitempty"`
+	State     string `json:"state,omitempty"`
+	Error     string `json:"error,omitempty"`
+	Unknown   bool   `json:"unknown,omitempty"`
+	Warning   string `json:"warning,omitempty"`
+	Cursor    *int64 `json:"cursor,omitempty"`
+}
+
+var ErrUnknown = errors.New("unknown send outcome: check chat before retrying")
+
+func socket(s *inbox.Store) string { return filepath.Join(s.Dir, "device.sock") }
+
+func Call(ctx context.Context, s *inbox.Store, r Request) (Result, error) {
+	var out Result
+	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
+	defer cancel()
+	conn, e := new(net.Dialer).DialContext(ctx, "unix", socket(s))
+	if e != nil {
+		return out, errors.New("daemon unavailable: run updawg serve for this context")
+	}
+	defer conn.Close()
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
+	e = json.NewEncoder(conn).Encode(r)
+	if e == nil {
+		e = json.NewDecoder(conn).Decode(&out)
+	}
+	if out.Unknown || e != nil && r.Op != "status" {
+		return out, ErrUnknown
+	}
+	if out.Error != "" {
+		return out, errors.New(out.Error)
+	}
+	return out, e
+}
+func Serve(ctx context.Context, s *inbox.Store) error {
+	release, e := Lock(s, "session")
+	if e != nil {
+		return e
+	}
+	defer release()
+	var d *device
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	if !s.Demo {
+		d, e = open(ctx, s)
+		if e != nil {
+			return e
+		}
+		defer d.close()
+		if d.Store.ID == nil {
+			return errors.New("pair with auth login first")
+		}
+		d.AddEventHandlerWithSuccessStatus(func(msg any) bool {
+			switch v := msg.(type) {
+			case *events.LoggedOut:
+				cancel(errors.New("session revoked"))
+			case *events.Message:
+				if err := receive(s, v); err != nil {
+					cancel(err)
+					return false
+				}
+			}
+			return true
+		})
+		if e = d.ConnectContext(ctx); e != nil {
+			return e
+		}
+	}
+	path := socket(s)
+	if e = os.Remove(path); e != nil && !os.IsNotExist(e) {
+		return e
+	}
+	ln, e := net.Listen("unix", path)
+	if e != nil {
+		return e
+	}
+	defer ln.Close()
+	if e = os.Chmod(path, 0600); e != nil {
+		return e
+	}
+	stop := context.AfterFunc(ctx, func() { ln.Close() })
+	defer stop()
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			if ctx.Err() != nil {
+				return context.Cause(ctx)
+			}
+			return err
+		}
+		wg.Go(func() {
+			defer conn.Close()
+			conn.SetDeadline(time.Now().Add(32 * time.Second))
+			var req Request
+			if json.NewDecoder(io.LimitReader(conn, 1<<20)).Decode(&req) != nil {
+				return
+			}
+			res := handle(ctx, s, d, req)
+			json.NewEncoder(conn).Encode(res)
+		})
+	}
+}
+func handle(ctx context.Context, s *inbox.Store, d *device, r Request) Result {
+	connected := s.Demo || d != nil && d.IsConnected() && d.IsLoggedIn()
+	if r.Op == "status" {
+		return Result{Connected: connected}
+	}
+	if !connected {
+		return Result{Error: "device disconnected"}
+	}
+	if (r.Op != "send" && r.Op != "react") || r.Chat == "" || r.Op == "send" && strings.TrimSpace(r.Text) == "" || r.Op == "react" && r.Quote == "" {
+		return Result{Error: "invalid request"}
+	}
+	rows, e := s.List(inbox.Query{Chat: r.Chat, ID: r.Quote, Limit: 1})
+	if e != nil || len(rows) == 0 {
+		return Result{Error: "unknown chat or quoted message"}
+	}
+	var parent inbox.Message
+	if r.Quote != "" {
+		parent = rows[0]
+	}
+	id, sender, state := rand.Text(), "demo-self", "simulated"
+	if !s.Demo {
+		chat, e := types.ParseJID(r.Chat)
+		if e != nil {
+			return Result{Error: "invalid chat"}
+		}
+		msg, e := payload(d, chat, r, parent)
+		if e != nil {
+			return Result{Error: "invalid message"}
+		}
+		ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+		defer cancel()
+		sender = d.Store.GetJID().ToNonAD().String()
+		id = d.GenerateMessageID()
+		if _, e = d.SendMessage(ctx, chat, msg, whatsmeow.SendRequestExtra{ID: id}); e != nil {
+			return Result{ID: id, Unknown: true}
+		}
+		state = "accepted"
+	}
+	out := Result{Connected: true, Chat: r.Chat, ID: id, State: state}
+	if r.Op == "send" {
+		_, e = s.Save(inbox.Message{ID: id, Sender: sender, Mine: true, Chat: r.Chat, Text: r.Text, Quote: r.Quote, At: time.Now().UTC()})
+		if e != nil {
+			out.Warning = "sent but local save failed"
+		}
+	}
+	return out
+}
