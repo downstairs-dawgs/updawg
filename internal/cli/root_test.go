@@ -3,8 +3,11 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"net"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func invoke(dir string, args ...string) (string, error) {
@@ -76,5 +79,42 @@ func TestListenAndPreview(t *testing.T) {
 	}
 	if _, e := invoke(d, "listen", target, "--after", "2"); e == nil || ExitCode(e) != 6 {
 		t.Fatal(e)
+	}
+}
+
+// Read one request and lose its acknowledgement. A retry would reach the
+// listener a second time and risk delivering a duplicate WhatsApp message.
+func TestLostAck(t *testing.T) {
+	t.Setenv("TMPDIR", "/tmp")
+	d := t.TempDir()
+	run(t, d, "config", "init", "lab", "--demo")
+	run(t, d, "demo", "receive", "-m", "hello")
+	path := filepath.Join(d, "contexts", "lab", "device.sock")
+	ln, e := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer ln.Close()
+	done := make(chan int, 1)
+	go func() {
+		count := 0
+		defer func() { done <- count }()
+		ln.SetDeadline(time.Now().Add(3 * time.Second))
+		for {
+			conn, e := ln.Accept()
+			if e != nil {
+				return
+			}
+			var req map[string]any
+			if json.NewDecoder(conn).Decode(&req) == nil {
+				count++
+			}
+			conn.Close()
+		}
+	}()
+	out, e := invoke(d, "send", "-u", "alice@s.whatsapp.net", "-m", "hi")
+	ln.Close()
+	if attempts := <-done; attempts != 1 || e == nil || ExitCode(e) != 7 || out != "" {
+		t.Fatalf("attempts=%d out=%q error=%v", attempts, out, e)
 	}
 }

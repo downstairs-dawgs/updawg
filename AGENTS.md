@@ -38,6 +38,9 @@ For Go changes, run these from the module root. Fix every file listed by `gofmt`
 gofmt -l .
 go vet ./...
 go test -race ./...
+sh scripts/smoke.sh
 ```
+
+For Codex changes, also run `UPDAWG_TEST_CODEX=1 go test -race -count=1 ./internal/bot -run TestCodexLocal` with the native CLI and local fixture.
 
 Record new checks here as tooling changes. Fix failures before committing.
