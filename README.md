@@ -59,3 +59,20 @@ In a third terminal, inject a new message and read the quoted reply.
 Only new DMs from the bound ID trigger replies. Send `/stop` to cancel or `/new` to reset. Run `bot status -C lab` to inspect the queue. Use `bot unbind scripted -C lab -u @me` to revoke access. Interrupted or uncertain sends require review.
 
 Run `go test -race ./...` for the offline restart, replay and cancellation tests.
+
+## Codex
+
+Use the native Codex CLI (tested with 0.139.0) and a separate OpenAI API key. Linux requires Bubblewrap. macOS uses `sandbox-exec`. Each DM gets its own Codex home. The supervisor removes tools and forwards the conversation to OpenAI. API usage may incur charges. Get the sender’s consent first.
+
+With the daemon running and the scripted bot unbound, set `UPDAWG_CODEX_API_KEY` in the worker environment only. Bind a verified contact.
+
+```sh
+./updawg bot bind codex -C dawg -u @me
+./updawg bot run codex -C dawg
+```
+
+Test two turns through the installed Codex App Server with a local model fixture, without a key or a phone.
+
+```sh
+UPDAWG_TEST_CODEX=1 go test -race -count=1 ./internal/bot -run TestCodexLocal
+```
