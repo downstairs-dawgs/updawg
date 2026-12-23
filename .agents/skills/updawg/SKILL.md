@@ -5,6 +5,8 @@ description: Use the updawg CLI to check WhatsApp connectivity, find chats, read
 
 # updawg
 
+Check the installed CLI with `updawg --version`. Run `updawg skill --check` to compare installed skills with that binary. If stale, consult `updawg skill` for current instructions. Preserve local edits. Refresh a requested installation with `updawg skill -m MODE --force`.
+
 Run `updawg config info` to check the active context and demo mode. Use `updawg config contexts` if needed. Pin the intended account with `-C NAME` on each command. Read JSON results under `data`.
 
 For live work, check `updawg daemon status`. Look for `connected`. If the binary is missing, check `$(go env GOPATH)/bin/updawg`. Never expose pairing codes, credentials or session files.

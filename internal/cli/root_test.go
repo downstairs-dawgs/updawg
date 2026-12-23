@@ -14,7 +14,7 @@ func invoke(dir string, args ...string) (string, error) {
 	c := Root()
 	var b bytes.Buffer
 	c.SetOut(&b)
-	c.SetErr(&b)
+	c.SetErr(&bytes.Buffer{})
 	c.SetArgs(append([]string{"-D", dir}, args...))
 	e := c.Execute()
 	return b.String(), e

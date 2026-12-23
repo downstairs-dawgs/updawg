@@ -74,8 +74,7 @@ type file struct {
 	data []byte
 }
 
-func Install(dir string, force bool) (Receipt, error) {
-	var receipt Receipt
+func bundle() ([]file, string, error) {
 	var entries []file
 	hash := sha256.New()
 	for _, name := range []string{"SKILL.md", "agents/openai.yaml", "LICENSE.txt"} {
@@ -85,7 +84,7 @@ func Install(dir string, force bool) (Receipt, error) {
 		}
 		data, err := updawg.Skill.ReadFile(path)
 		if err != nil {
-			return receipt, err
+			return nil, "", err
 		}
 		entries = append(entries, file{name, data})
 		fmt.Fprintf(hash, "%s %d\n", name, len(data))
@@ -94,10 +93,19 @@ func Install(dir string, force bool) (Receipt, error) {
 	version := fmt.Sprintf("sha256:%x", hash.Sum(nil))
 	manifest, err := json.Marshal(map[string]string{"name": "updawg", "version": version})
 	if err != nil {
-		return receipt, err
+		return nil, "", err
 	}
 	entries = append(entries, file{".updawg-skill-manifest.json", append(manifest, '\n')})
 
+	return entries, version, nil
+}
+
+func Install(dir string, force bool) (Receipt, error) {
+	var receipt Receipt
+	entries, version, err := bundle()
+	if err != nil {
+		return receipt, err
+	}
 	// Validate every destination before replacing any file. Never remove a
 	// caller-supplied directory or write through a linked skill.
 	for _, path := range []string{dir, filepath.Join(dir, "agents")} {

@@ -14,6 +14,11 @@ trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
 go build -o "$dir/updawg" ./cmd/updawg
+export HOME="$dir/home"
+"$dir/updawg" --version | grep -q '^updawg '
+"$dir/updawg" skill | cmp - .agents/skills/updawg/SKILL.md
+"$dir/updawg" skill -m universal >/dev/null
+"$dir/updawg" skill --check -m universal | grep -q '"current":true'
 cli() { "$dir/updawg" -D "$dir/state" "$@"; }
 
 start() {
