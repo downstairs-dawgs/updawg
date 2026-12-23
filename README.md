@@ -38,3 +38,24 @@ Send a greeting to that number from another phone. In another terminal, run `./u
 ```
 
 Remove `--dry-run` to send. Stop the daemon before `auth logout -C dawg`. Logout retains local history. This prototype captures new text while connected. It skips history imports, disappearing messages and view-once content. Use a short `-D` path if the system rejects the Unix socket path.
+
+## Scripted bot
+
+After the demo greeting, start `./updawg serve -C lab` in one terminal. In a second terminal, run the following.
+
+```sh
+./updawg rolodex add me -C lab -T user -t alice@s.whatsapp.net
+./updawg bot bind scripted -C lab -u @me
+./updawg bot run scripted -C lab
+```
+
+In a third terminal, inject a new message and read the quoted reply.
+
+```sh
+./updawg demo receive -C lab -m "What's updawg?"
+./updawg read -C lab -u @me
+```
+
+Only new DMs from the bound ID trigger replies. Send `/stop` to cancel or `/new` to reset. Run `bot status -C lab` to inspect the queue. Use `bot unbind scripted -C lab -u @me` to revoke access. Interrupted or uncertain sends require review.
+
+Run `go test -race ./...` for the offline restart, replay and cancellation tests.

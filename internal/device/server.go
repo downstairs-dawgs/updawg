@@ -32,7 +32,10 @@ func Lock(s *inbox.Store, name string) (func(), error) {
 	return func() { f.Close() }, nil
 }
 
-type Request struct{ Op, Chat, Text, Quote string }
+type Request struct {
+	Job                   int64
+	Op, Chat, Text, Quote string
+}
 type Result struct {
 	Connected bool   `json:"connected"`
 	ID        string `json:"id,omitempty"`
@@ -161,6 +164,7 @@ func handle(ctx context.Context, s *inbox.Store, d *device, r Request) Result {
 		parent = rows[0]
 	}
 	id, sender, state := rand.Text(), "demo-self", "simulated"
+	var send func() error
 	if !s.Demo {
 		chat, e := types.ParseJID(r.Chat)
 		if e != nil {
@@ -170,20 +174,42 @@ func handle(ctx context.Context, s *inbox.Store, d *device, r Request) Result {
 		if e != nil {
 			return Result{Error: "invalid message"}
 		}
-		ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
-		defer cancel()
 		sender = d.Store.GetJID().ToNonAD().String()
 		id = d.GenerateMessageID()
-		if _, e = d.SendMessage(ctx, chat, msg, whatsmeow.SendRequestExtra{ID: id}); e != nil {
-			return Result{ID: id, Unknown: true}
+		send = func() error {
+			sendCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+			defer cancel()
+			_, err := d.SendMessage(sendCtx, chat, msg, whatsmeow.SendRequestExtra{ID: id})
+			return err
 		}
 		state = "accepted"
+	}
+	if r.Job != 0 {
+		if r.Op != "send" || parent.Seq != r.Job || parent.Mine || parent.Sender != r.Chat {
+			return Result{Error: "invalid reply"}
+		}
+		claim, e := s.Exec(`UPDATE jobs SET state='sending',outbound=? WHERE seq=? AND chat=? AND state='running'
+ AND EXISTS(SELECT 1 FROM bindings b WHERE b.chat=jobs.chat AND b.bot=jobs.bot)`, id, r.Job, r.Chat)
+		if e != nil {
+			return Result{Error: "cannot authorize reply"}
+		}
+		if n, e := claim.RowsAffected(); e != nil || n != 1 {
+			return Result{Error: "expired or cancelled job"}
+		}
+	}
+	if send != nil && send() != nil {
+		return Result{ID: id, Unknown: true}
 	}
 	out := Result{Connected: true, Chat: r.Chat, ID: id, State: state}
 	if r.Op == "send" {
 		_, e = s.Save(inbox.Message{ID: id, Sender: sender, Mine: true, Chat: r.Chat, Text: r.Text, Quote: r.Quote, At: time.Now().UTC()})
 		if e != nil {
 			out.Warning = "sent but local save failed"
+		}
+	}
+	if r.Job != 0 {
+		if _, e = s.Exec("UPDATE jobs SET state='done' WHERE seq=? AND outbound=?", r.Job, id); e != nil {
+			out.Warning = "sent but job update failed"
 		}
 	}
 	return out
