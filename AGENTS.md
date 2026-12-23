@@ -1,6 +1,6 @@
 # updawg
 
-Read [spec.md](spec.md) for the CLI, daemon and bot contracts. Keep [README.md](README.md) current with project status. Update the spec and tests when behavior changes.
+Read [spec.md](spec.md) for the CLI, daemon and bot contracts. Keep [README.md](README.md) current with project status. Update the spec and tests when behavior changes. Update [.agents/skills/updawg/SKILL.md](.agents/skills/updawg/SKILL.md) with every feature. Verify the embedded skill and refresh installed copies after upgrading.
 
 ## Writing
 

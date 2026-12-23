@@ -110,6 +110,7 @@ func Open(root, name string) (*Store, error) {
  INSERT INTO search(rowid,body) VALUES(new.seq,new.body); END;
  CREATE TRIGGER IF NOT EXISTS forget_body AFTER DELETE ON messages BEGIN
  DELETE FROM search WHERE rowid=old.seq; END;
+ CREATE TABLE IF NOT EXISTS contacts(id TEXT PRIMARY KEY,name TEXT NOT NULL,source TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS aliases(name TEXT PRIMARY KEY,chat TEXT NOT NULL);
  ` + routing + reactions)
 	if e != nil {
@@ -120,15 +121,16 @@ func Open(root, name string) (*Store, error) {
 }
 
 type Message struct {
-	Reactions []Reaction `json:"reactions"`
-	Seq       int64      `json:"cursor"`
-	Chat      string     `json:"chat_id"`
-	ID        string     `json:"id"`
-	Sender    string     `json:"sender_id"`
-	Mine      bool       `json:"from_me"`
-	At        time.Time  `json:"at"`
-	Text      string     `json:"text"`
-	Quote     string     `json:"reply_to,omitempty"`
+	SenderName string     `json:"sender_name,omitempty"`
+	Reactions  []Reaction `json:"reactions"`
+	Seq        int64      `json:"cursor"`
+	Chat       string     `json:"chat_id"`
+	ID         string     `json:"id"`
+	Sender     string     `json:"sender_id"`
+	Mine       bool       `json:"from_me"`
+	At         time.Time  `json:"at"`
+	Text       string     `json:"text"`
+	Quote      string     `json:"reply_to,omitempty"`
 }
 
 func (s *Store) Save(m Message) (bool, error) {
@@ -177,9 +179,12 @@ func (s *Store) List(q Query) ([]Message, error) {
 	// Page messages before joining reactions so a popular message still
 	// counts as one result. Select the latest event before hiding removals.
 	stmt = "WITH page AS (" + stmt + " ORDER BY " + order + ` LIMIT ?)
- SELECT m.*,coalesce(r.sender,''),coalesce(r.mine,0),coalesce(r.at,0),coalesce(r.emoji,'')
+ SELECT m.*,coalesce(r.sender,''),coalesce(r.mine,0),coalesce(r.at,0),coalesce(r.emoji,''),
+ coalesce(author.name,''),coalesce(reactor.name,'')
  FROM page m LEFT JOIN reactions r ON r.message_seq=m.seq AND r.emoji!=''
  AND r.seq=(SELECT max(seq) FROM reactions WHERE message_seq=m.seq AND sender=r.sender)
+ LEFT JOIN contacts author ON author.id=m.sender
+ LEFT JOIN contacts reactor ON reactor.id=r.sender
  ORDER BY ` + order + ",r.seq"
 	rows, e := s.Query(stmt, append(args, q.Limit)...)
 	if e != nil {
@@ -191,7 +196,7 @@ func (s *Store) List(q Query) ([]Message, error) {
 		var m Message
 		var at, reactionAt int64
 		var reaction Reaction
-		if e := rows.Scan(&m.Seq, &m.Chat, &m.ID, &m.Sender, &m.Mine, &at, &m.Text, &m.Quote, &reaction.Sender, &reaction.Mine, &reactionAt, &reaction.Emoji); e != nil {
+		if e := rows.Scan(&m.Seq, &m.Chat, &m.ID, &m.Sender, &m.Mine, &at, &m.Text, &m.Quote, &reaction.Sender, &reaction.Mine, &reactionAt, &reaction.Emoji, &m.SenderName, &reaction.SenderName); e != nil {
 			return nil, e
 		}
 		if len(out) == 0 || out[len(out)-1].Seq != m.Seq {
@@ -254,8 +259,16 @@ func (s *Store) Pin(name, id string, group bool) error {
 		return e
 	}
 	resolved, e := s.Resolve(id, group)
+	if e != nil && !group {
+		// A participant may have reacted in a group without a prior DM.
+		e = s.QueryRow(`SELECT sender FROM messages WHERE sender=? AND mine=0
+ UNION SELECT sender FROM reactions WHERE sender=? AND mine=0 LIMIT 1`, id, id).Scan(&resolved)
+	}
 	if e != nil {
 		return e
+	}
+	if group != strings.HasSuffix(resolved, "@g.us") {
+		return errors.New("wrong chat type")
 	}
 	_, e = s.Exec("INSERT INTO aliases VALUES(?,?)", name, resolved)
 	return e

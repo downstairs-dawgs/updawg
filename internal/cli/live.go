@@ -100,7 +100,15 @@ func (o *options) send(op string) *cobra.Command {
 				return nil, failure{errors.New("message missing in this chat"), 5}
 			}
 		}
-		if dry {
+		if len(req.Mentions) > 0 {
+			if t.channel == "" {
+				return nil, usage("--mention requires -c GROUP")
+			}
+			req.Op = "mention"
+			if dry {
+				req.Op = "preview"
+			}
+		} else if dry {
 			return result{"chat_id": id, "dry_run": true, "message": req.Text, "target_id": req.Quote}, nil
 		}
 		var cursor, reactionCursor int64
@@ -111,8 +119,14 @@ func (o *options) send(op string) *cobra.Command {
 			}
 		}
 		out, e := device.Call(c.Context(), s, req)
+		if errors.Is(e, device.ErrUnavailable) {
+			return nil, failure{e, 4}
+		}
 		if errors.Is(e, device.ErrUnknown) {
 			return nil, failure{e, 7}
+		}
+		if e != nil && len(req.Mentions) > 0 {
+			return nil, failure{e, 5}
 		}
 		if watch {
 			out.Cursor = &cursor
@@ -122,8 +136,9 @@ func (o *options) send(op string) *cobra.Command {
 	})
 	t.flags(c)
 	f := c.Flags()
-	f.BoolVar(&dry, "dry-run", false, "Preview offline")
+	f.BoolVar(&dry, "dry-run", false, "Preview only (mentions verify live group membership)")
 	if op == "send" {
+		f.StringArrayVar(&req.Mentions, "mention", nil, "Tag a group member by @alias, exact name or ID (repeatable)")
 		f.StringVarP(&req.Text, "message", "m", "", "Text")
 		f.StringVar(&req.Quote, "reply-to", "", "Quoted message ID")
 		f.BoolVar(&watch, "watch", false, "Return pre-send message and reaction cursors")

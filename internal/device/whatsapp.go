@@ -213,10 +213,14 @@ func payload(d *device, chat types.JID, r Request, parent inbox.Message) (*waE2E
 		}
 		return d.BuildReaction(chat, sender, parent.ID, r.Text), nil
 	}
-	if parent.ID == "" {
+	if parent.ID == "" && len(r.Mentions) == 0 {
 		return &waE2E.Message{Conversation: proto.String(r.Text)}, nil
 	}
-	return &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{
-		Text: proto.String(r.Text), ContextInfo: &waE2E.ContextInfo{StanzaID: proto.String(parent.ID), Participant: proto.String(parent.Sender), QuotedMessage: &waE2E.Message{Conversation: proto.String(parent.Text)}},
-	}}, nil
+	info := &waE2E.ContextInfo{MentionedJID: r.Mentions}
+	if parent.ID != "" {
+		info.StanzaID = proto.String(parent.ID)
+		info.Participant = proto.String(parent.Sender)
+		info.QuotedMessage = &waE2E.Message{Conversation: proto.String(parent.Text)}
+	}
+	return &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String(r.Text), ContextInfo: info}}, nil
 }

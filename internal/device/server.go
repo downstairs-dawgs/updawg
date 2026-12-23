@@ -33,21 +33,27 @@ func Lock(s *inbox.Store, name string) (func(), error) {
 }
 
 type Request struct {
+	Mentions              []string
 	Job                   int64
 	Op, Chat, Text, Quote string
 }
 type Result struct {
-	ReactionCursor *int64  `json:"reaction_cursor,omitempty"`
-	Groups         []Group `json:"groups,omitzero"`
-	Service        string  `json:"service,omitempty"`
-	Connected      bool    `json:"connected"`
-	ID             string  `json:"id,omitempty"`
-	Chat           string  `json:"chat_id,omitempty"`
-	State          string  `json:"state,omitempty"`
-	Error          string  `json:"error,omitempty"`
-	Unknown        bool    `json:"unknown,omitempty"`
-	Warning        string  `json:"warning,omitempty"`
-	Cursor         *int64  `json:"cursor,omitempty"`
+	Contacts       []inbox.Contact `json:"contacts,omitzero"`
+	Mentions       []inbox.Contact `json:"mentions,omitempty"`
+	DryRun         bool            `json:"dry_run,omitempty"`
+	Message        string          `json:"message,omitempty"`
+	Target         string          `json:"target_id,omitempty"`
+	ReactionCursor *int64          `json:"reaction_cursor,omitempty"`
+	Groups         []Group         `json:"groups,omitzero"`
+	Service        string          `json:"service,omitempty"`
+	Connected      bool            `json:"connected"`
+	ID             string          `json:"id,omitempty"`
+	Chat           string          `json:"chat_id,omitempty"`
+	State          string          `json:"state,omitempty"`
+	Error          string          `json:"error,omitempty"`
+	Unknown        bool            `json:"unknown,omitempty"`
+	Warning        string          `json:"warning,omitempty"`
+	Cursor         *int64          `json:"cursor,omitempty"`
 }
 
 var ErrUnavailable = errors.New("daemon unavailable: run updawg serve for this context")
@@ -73,7 +79,7 @@ func Call(ctx context.Context, s *inbox.Store, r Request) (Result, error) {
 	if e == nil {
 		e = json.NewDecoder(conn).Decode(&out)
 	}
-	if out.Unknown || e != nil && (r.Op == "send" || r.Op == "react") {
+	if out.Unknown || e != nil && (r.Op == "send" || r.Op == "react" || r.Op == "mention") {
 		return out, ErrUnknown
 	}
 	if out.Error != "" {
@@ -165,6 +171,32 @@ func handle(ctx context.Context, s *inbox.Store, d *device, r Request) Result {
 		}
 		return joinedGroups(ctx, d)
 	}
+	if r.Op == "contacts" {
+		if s.Demo {
+			return Result{Error: "contact sync requires WhatsApp"}
+		}
+		ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+		defer cancel()
+		contacts, err := syncContacts(ctx, s, d, r.Chat)
+		if err != nil {
+			return Result{Error: err.Error()}
+		}
+		return Result{Connected: true, Contacts: contacts}
+	}
+	// Separate operations prevent older daemons from silently sending plain text.
+	preview := r.Op == "preview"
+	withMentions := preview || r.Op == "mention"
+	if withMentions {
+		if s.Demo || r.Job != 0 || len(r.Mentions) == 0 {
+			return Result{Error: "invalid mention request"}
+		}
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 29*time.Second)
+		defer cancel()
+		r.Op = "send"
+	} else if len(r.Mentions) > 0 {
+		return Result{Error: "invalid mention operation"}
+	}
 	if (r.Op != "send" && r.Op != "react") || r.Chat == "" || r.Op == "send" && strings.TrimSpace(r.Text) == "" || r.Op == "react" && r.Quote == "" {
 		return Result{Error: "invalid request"}
 	}
@@ -175,6 +207,24 @@ func handle(ctx context.Context, s *inbox.Store, d *device, r Request) Result {
 	var parent inbox.Message
 	if r.Quote != "" {
 		parent = rows[0]
+	}
+	var tags []inbox.Contact
+	if withMentions {
+		roster, err := members(ctx, d, r.Chat)
+		if err != nil {
+			return Result{Error: err.Error()}
+		}
+		r.Text, tags, err = prepareMentions(s, roster, r.Text, r.Mentions)
+		if err != nil {
+			return Result{Error: err.Error()}
+		}
+		r.Mentions = nil
+		for _, tag := range tags {
+			r.Mentions = append(r.Mentions, tag.ID)
+		}
+		if preview {
+			return Result{Connected: true, Chat: r.Chat, Target: r.Quote, DryRun: true, Message: r.Text, Mentions: tags}
+		}
 	}
 	id, sender, state := rand.Text(), "demo-self", "simulated"
 	reactedAt := time.Now()
@@ -217,7 +267,7 @@ func handle(ctx context.Context, s *inbox.Store, d *device, r Request) Result {
 	if send != nil && send() != nil {
 		return Result{ID: id, Unknown: true}
 	}
-	out := Result{Connected: true, Chat: r.Chat, ID: id, State: state}
+	out := Result{Connected: true, Chat: r.Chat, ID: id, State: state, Mentions: tags}
 	if r.Op == "send" {
 		_, e = s.Save(inbox.Message{ID: id, Sender: sender, Mine: true, Chat: r.Chat, Text: r.Text, Quote: r.Quote, At: time.Now().UTC()})
 	} else {
