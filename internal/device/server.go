@@ -37,16 +37,17 @@ type Request struct {
 	Op, Chat, Text, Quote string
 }
 type Result struct {
-	Groups    []Group `json:"groups,omitzero"`
-	Service   string  `json:"service,omitempty"`
-	Connected bool    `json:"connected"`
-	ID        string  `json:"id,omitempty"`
-	Chat      string  `json:"chat_id,omitempty"`
-	State     string  `json:"state,omitempty"`
-	Error     string  `json:"error,omitempty"`
-	Unknown   bool    `json:"unknown,omitempty"`
-	Warning   string  `json:"warning,omitempty"`
-	Cursor    *int64  `json:"cursor,omitempty"`
+	ReactionCursor *int64  `json:"reaction_cursor,omitempty"`
+	Groups         []Group `json:"groups,omitzero"`
+	Service        string  `json:"service,omitempty"`
+	Connected      bool    `json:"connected"`
+	ID             string  `json:"id,omitempty"`
+	Chat           string  `json:"chat_id,omitempty"`
+	State          string  `json:"state,omitempty"`
+	Error          string  `json:"error,omitempty"`
+	Unknown        bool    `json:"unknown,omitempty"`
+	Warning        string  `json:"warning,omitempty"`
+	Cursor         *int64  `json:"cursor,omitempty"`
 }
 
 var ErrUnavailable = errors.New("daemon unavailable: run updawg serve for this context")
@@ -103,7 +104,7 @@ func Serve(ctx context.Context, s *inbox.Store) error {
 			case *events.LoggedOut:
 				cancel(errors.New("session revoked"))
 			case *events.Message:
-				if err := receive(s, v); err != nil {
+				if err := receive(ctx, d, s, v); err != nil {
 					cancel(err)
 					return false
 				}
@@ -176,6 +177,7 @@ func handle(ctx context.Context, s *inbox.Store, d *device, r Request) Result {
 		parent = rows[0]
 	}
 	id, sender, state := rand.Text(), "demo-self", "simulated"
+	reactedAt := time.Now()
 	var send func() error
 	if !s.Demo {
 		chat, e := types.ParseJID(r.Chat)
@@ -185,6 +187,9 @@ func handle(ctx context.Context, s *inbox.Store, d *device, r Request) Result {
 		msg, e := payload(d, chat, r, parent)
 		if e != nil {
 			return Result{Error: "invalid message"}
+		}
+		if reaction := msg.GetReactionMessage(); reaction != nil {
+			reactedAt = time.UnixMilli(reaction.GetSenderTimestampMS())
 		}
 		sender = d.Store.GetJID().ToNonAD().String()
 		id = d.GenerateMessageID()
@@ -215,9 +220,14 @@ func handle(ctx context.Context, s *inbox.Store, d *device, r Request) Result {
 	out := Result{Connected: true, Chat: r.Chat, ID: id, State: state}
 	if r.Op == "send" {
 		_, e = s.Save(inbox.Message{ID: id, Sender: sender, Mine: true, Chat: r.Chat, Text: r.Text, Quote: r.Quote, At: time.Now().UTC()})
-		if e != nil {
-			out.Warning = "sent but local save failed"
-		}
+	} else {
+		_, e = s.SaveReaction(inbox.ReactionEvent{
+			Chat: r.Chat, ID: id, Target: r.Quote,
+			Reaction: inbox.Reaction{Sender: sender, Mine: true, Emoji: r.Text, At: reactedAt},
+		})
+	}
+	if e != nil {
+		out.Warning = "sent but local save failed"
 	}
 	if r.Job != 0 {
 		if _, e = s.Exec("UPDATE jobs SET state='done' WHERE seq=? AND outbound=?", r.Job, id); e != nil {

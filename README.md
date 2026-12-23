@@ -41,6 +41,19 @@ Send a greeting to that number from another phone. In another terminal, run `./u
 
 Remove `--dry-run` to send. Stop the daemon before `auth logout -C dawg`. Logout retains local history. This prototype captures new text while connected. It skips history imports, disappearing messages and view-once content. Use a short `-D` path if the system rejects the Unix socket path.
 
+## Reactions
+
+`read`, `recent` and `search` show the current `reactions` on each archived message. The daemon records new reactions, changes and removals while connected. It cannot recover earlier reactions. Reactions never start bot turns.
+
+```sh
+updawg read -c '#team' -m "$ID"
+updawg listen '#team' --reactions --reply-to "$ID" --timeout 60
+```
+
+Use `--continuous` to keep listening or `--after 0` to replay incoming reactions. Resume with the last reaction cursor. For `send --watch`, use `data.reaction_cursor` for reactions and `data.cursor` for messages.
+
+Try `updawg demo react -C lab -m "$ID" -e "$EMOJI"` in the offline demo. Use the ID of an archived demo message. Replace `-e "$EMOJI"` with `--remove` to clear it.
+
 ## Group chats
 
 With the linked daemon connected, run `updawg chats --groups -C dawg`. Add `-q TEXT` to filter by group name, community or ID. Results include joined groups with no local messages. Use `chat_id` to distinguish duplicate names.
