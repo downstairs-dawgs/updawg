@@ -83,9 +83,9 @@ func Root() *cobra.Command {
 		o.root = path
 		return nil
 	}
-	r.AddCommand(o.config(), o.directory(), o.demo(), o.bots(), o.daemon(), o.skill())
+	r.AddCommand(o.config(), o.directory(), o.demo(), o.bots(), o.daemon(), o.skill(), o.chats())
 	o.live(r)
-	for _, verb := range []string{"read", "search", "recent", "chats"} {
+	for _, verb := range []string{"read", "search", "recent"} {
 		r.AddCommand(o.read(verb))
 	}
 	return r
@@ -154,13 +154,13 @@ func (t target) resolve(s *inbox.Store) (string, error) {
 func (o *options) read(verb string) *cobra.Command {
 	var t target
 	var q inbox.Query
-	var order, filter string
+	var order string
 	c := o.local(verb, "Query the local archive", func(c *cobra.Command, s *inbox.Store, a []string) (any, error) {
 		if order != "asc" && order != "desc" {
 			return nil, usage("order must be asc or desc")
 		}
 		q.Asc = order == "asc"
-		q.Recent = verb == "recent" || verb == "chats"
+		q.Recent = verb == "recent"
 		if verb == "read" || t.user != "" || t.channel != "" {
 			id, e := t.resolve(s)
 			if e != nil {
@@ -175,15 +175,6 @@ func (o *options) read(verb string) *cobra.Command {
 		if e != nil {
 			return nil, e
 		}
-		if verb == "chats" {
-			ids := []string{}
-			for _, m := range items {
-				if strings.Contains(m.Chat, filter) {
-					ids = append(ids, m.Chat)
-				}
-			}
-			return ids, nil
-		}
 		return result{"messages": items, "source": result{"coverage": "partial", "last_sync_at": nil}}, nil
 	})
 	c.Flags().IntVarP(&q.Limit, "limit", "l", 20, "Number of results (1–100)")
@@ -195,8 +186,6 @@ func (o *options) read(verb string) *cobra.Command {
 	case "search":
 		t.flags(c)
 		c.Flags().StringVarP(&q.Search, "query", "q", "", "Exact phrase")
-	case "chats":
-		c.Flags().StringVarP(&filter, "query", "q", "", "Filter chat IDs")
 	}
 	return c
 }

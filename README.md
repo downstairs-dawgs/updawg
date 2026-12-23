@@ -41,6 +41,12 @@ Send a greeting to that number from another phone. In another terminal, run `./u
 
 Remove `--dry-run` to send. Stop the daemon before `auth logout -C dawg`. Logout retains local history. This prototype captures new text while connected. It skips history imports, disappearing messages and view-once content. Use a short `-D` path if the system rejects the Unix socket path.
 
+## Group chats
+
+With the linked daemon connected, run `updawg chats --groups -C dawg`. Add `-q TEXT` to filter by group name, community or ID. Results include joined groups with no local messages. Use `chat_id` to distinguish duplicate names.
+
+Plain `updawg chats` lists archived chat IDs offline. Group discovery does not import messages or authorize sends. After upgrading the binary, restart the service with `updawg daemon restart -C dawg`.
+
 ## Agent skill
 
 Run `go install ./cmd/updawg`, then install the skill for your client. Start a new session and ask “Use updawg to check my WhatsApp connection.” Installing the skill leaves automatic replies off.
