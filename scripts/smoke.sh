@@ -1,0 +1,67 @@
+#!/bin/sh
+# Build and run the public CLI in a disposable offline context.
+set -eu
+cd "$(dirname "$0")/.."
+dir=$(mktemp -d /tmp/updawg.XXXXXXXX)
+daemon=
+worker=
+cleanup() {
+    if [ -n "$worker" ]; then kill "$worker" 2>/dev/null || true; wait "$worker" || true; fi
+    if [ -n "$daemon" ]; then kill "$daemon" 2>/dev/null || true; wait "$daemon" || true; fi
+    rm -rf "$dir"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+
+go build -o "$dir/updawg" ./cmd/updawg
+cli() { "$dir/updawg" -D "$dir/state" "$@"; }
+
+start() {
+    "$dir/updawg" -D "$dir/state" serve &
+    daemon=$!
+    attempts=0
+    until cli status >/dev/null 2>&1; do
+        kill -0 "$daemon"
+        attempts=$((attempts+1))
+        [ "$attempts" -lt 50 ] || exit 1
+        sleep 0.1
+    done
+    "$dir/updawg" -D "$dir/state" bot run scripted &
+    worker=$!
+}
+
+ask() {
+    printf 'You: %s\n' "$2"
+    cli demo receive --id "$1" -m "$2" >/dev/null
+    attempts=0
+    while :; do
+        kill -0 "$worker"
+        reply=$(cli read -u @me -l 1)
+        case "$reply" in
+            *'"from_me":true'*"\"text\":\"$3\""*"\"reply_to\":\"$1\""*) break ;;
+        esac
+        attempts=$((attempts+1))
+        if [ "$attempts" -ge 50 ]; then
+            echo "Unexpected reply: $reply" >&2
+            cli bot status >&2
+            exit 1
+        fi
+        sleep 0.1
+    done
+    printf 'Bot: %s\n' "$3"
+}
+
+cli config init lab --demo >/dev/null
+cli demo receive -m hello >/dev/null
+cli rolodex add me -T user -t alice@s.whatsapp.net >/dev/null
+cli bot bind scripted -u @me >/dev/null
+start
+ask first "What's updawg?" 'Nothing much. What’s up with you?'
+ask second 'Name the release Nothing much' 'Got it.'
+kill "$worker"; wait "$worker"; worker=
+kill "$daemon"; wait "$daemon"; daemon=
+echo 'Restarting daemon and bot.'
+start
+ask third 'What did we name the release?' 'Nothing much'
+cli demo receive --id third -m 'duplicate' | grep -q '"inserted":false'
+echo 'Offline smoke test passed.'

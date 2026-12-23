@@ -4,13 +4,15 @@ Whatsapp dawg?
 
 *The cat speaks WhatsApp. The dog knows who to wake up.*
 
-A Go CLI for WhatsApp, inspired by [clacks](https://github.com/downstairs-dawgs/clacks). The first build supports offline contexts, aliases and full-text search.
+A Go CLI for WhatsApp, inspired by [clacks](https://github.com/downstairs-dawgs/clacks). Link a device, search local text and route selected DMs to Codex.
 
 [Read the spec for 0.1, **Nothing much**.](spec.md)
 
 ## Offline demo
 
-Use Go 1.26 or newer. Demo contexts accept synthetic messages only.
+With Go 1.26 or newer, run `sh scripts/smoke.sh`. It builds the binary, starts a daemon and scripted bot, verifies a conversation across a restart and removes the test context. No phone or credentials required.
+
+For a persistent demo, use a separate context.
 
 ```sh
 go build -o updawg ./cmd/updawg
