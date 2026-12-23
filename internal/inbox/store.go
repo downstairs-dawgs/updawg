@@ -111,7 +111,7 @@ func Open(root, name string) (*Store, error) {
  CREATE TRIGGER IF NOT EXISTS forget_body AFTER DELETE ON messages BEGIN
  DELETE FROM search WHERE rowid=old.seq; END;
  CREATE TABLE IF NOT EXISTS aliases(name TEXT PRIMARY KEY,chat TEXT NOT NULL);
- ` + routing)
+ ` + routing + reactions)
 	if e != nil {
 		db.Close()
 		return nil, e
@@ -120,14 +120,15 @@ func Open(root, name string) (*Store, error) {
 }
 
 type Message struct {
-	Seq    int64     `json:"cursor"`
-	Chat   string    `json:"chat_id"`
-	ID     string    `json:"id"`
-	Sender string    `json:"sender_id"`
-	Mine   bool      `json:"from_me"`
-	At     time.Time `json:"at"`
-	Text   string    `json:"text"`
-	Quote  string    `json:"reply_to,omitempty"`
+	Reactions []Reaction `json:"reactions"`
+	Seq       int64      `json:"cursor"`
+	Chat      string     `json:"chat_id"`
+	ID        string     `json:"id"`
+	Sender    string     `json:"sender_id"`
+	Mine      bool       `json:"from_me"`
+	At        time.Time  `json:"at"`
+	Text      string     `json:"text"`
+	Quote     string     `json:"reply_to,omitempty"`
 }
 
 func (s *Store) Save(m Message) (bool, error) {
@@ -168,12 +169,19 @@ func (s *Store) List(q Query) ([]Message, error) {
 	if q.Recent {
 		stmt += " AND seq=(SELECT seq FROM messages WHERE chat=m.chat ORDER BY at DESC,seq DESC LIMIT 1)"
 	}
+	order := "m.at DESC,m.seq DESC"
 	if q.Incoming {
-		stmt += " AND mine=0 ORDER BY seq"
-	} else {
-		stmt += " ORDER BY at DESC,seq DESC"
+		stmt += " AND mine=0"
+		order = "m.seq"
 	}
-	rows, e := s.Query(stmt+" LIMIT ?", append(args, q.Limit)...)
+	// Page messages before joining reactions so a popular message still
+	// counts as one result. Select the latest event before hiding removals.
+	stmt = "WITH page AS (" + stmt + " ORDER BY " + order + ` LIMIT ?)
+ SELECT m.*,coalesce(r.sender,''),coalesce(r.mine,0),coalesce(r.at,0),coalesce(r.emoji,'')
+ FROM page m LEFT JOIN reactions r ON r.message_seq=m.seq AND r.emoji!=''
+ AND r.seq=(SELECT max(seq) FROM reactions WHERE message_seq=m.seq AND sender=r.sender)
+ ORDER BY ` + order + ",r.seq"
+	rows, e := s.Query(stmt, append(args, q.Limit)...)
 	if e != nil {
 		return nil, e
 	}
@@ -181,12 +189,21 @@ func (s *Store) List(q Query) ([]Message, error) {
 	out := []Message{}
 	for rows.Next() {
 		var m Message
-		var at int64
-		if e := rows.Scan(&m.Seq, &m.Chat, &m.ID, &m.Sender, &m.Mine, &at, &m.Text, &m.Quote); e != nil {
+		var at, reactionAt int64
+		var reaction Reaction
+		if e := rows.Scan(&m.Seq, &m.Chat, &m.ID, &m.Sender, &m.Mine, &at, &m.Text, &m.Quote, &reaction.Sender, &reaction.Mine, &reactionAt, &reaction.Emoji); e != nil {
 			return nil, e
 		}
-		m.At = time.UnixMilli(at).UTC()
-		out = append(out, m)
+		if len(out) == 0 || out[len(out)-1].Seq != m.Seq {
+			m.At = time.UnixMilli(at).UTC()
+			m.Reactions = []Reaction{}
+			out = append(out, m)
+		}
+		if reaction.Emoji != "" {
+			reaction.At = time.UnixMilli(reactionAt).UTC()
+			last := &out[len(out)-1]
+			last.Reactions = append(last.Reactions, reaction)
+		}
 	}
 	if q.Asc {
 		for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {

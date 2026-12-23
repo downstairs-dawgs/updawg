@@ -113,7 +113,7 @@ func Auth(ctx context.Context, s *inbox.Store, op string) (bool, error) {
 	return false, errors.New("unknown auth operation")
 }
 
-func receive(s *inbox.Store, v *events.Message) error {
+func receive(ctx context.Context, d *device, s *inbox.Store, v *events.Message) error {
 	if v.Message == nil || v.IsEdit || v.IsEphemeral || v.IsViewOnce || v.IsViewOnceV2 || v.IsViewOnceV2Extension || v.SourceWebMsg != nil {
 		return nil
 	}
@@ -127,6 +127,47 @@ func receive(s *inbox.Store, v *events.Message) error {
 		_, e := s.Exec("DELETE FROM messages WHERE chat=? AND id=?", chat.String(), p.GetKey().GetID())
 		return e
 	}
+	sender := v.Info.Sender.ToNonAD()
+	if sender.IsEmpty() || (!v.Info.IsFromMe && chat.Server != types.GroupServer && sender != chat) {
+		return nil
+	}
+	reaction := v.Message.GetReactionMessage()
+	if v.Message.GetEncReactionMessage() != nil {
+		var err error
+		reaction, err = d.DecryptReaction(ctx, v)
+		if err != nil {
+			// Community reactions may reference messages from before pairing.
+			fmt.Fprintln(os.Stderr, "could not decode community reaction")
+			return nil
+		}
+	}
+	if reaction != nil {
+		key := reaction.GetKey()
+		if key.GetID() == "" || v.Info.ID == "" {
+			return nil
+		}
+		if !reactionChatMatches(d, v, key.GetRemoteJID()) {
+			return nil
+		}
+		if v.Info.IsFromMe && d != nil {
+			sender = d.Store.GetJID().ToNonAD()
+		}
+		at := v.Info.Timestamp
+		if ms := reaction.GetSenderTimestampMS(); ms > 0 {
+			// A malformed sender clock must not break JSON reads of the target.
+			if stamp := time.UnixMilli(ms).UTC(); stamp.Year() <= 9999 {
+				at = stamp
+			}
+		}
+		if at.IsZero() {
+			return nil
+		}
+		_, err := s.SaveReaction(inbox.ReactionEvent{
+			Chat: chat.String(), ID: v.Info.ID, Target: key.GetID(),
+			Reaction: inbox.Reaction{Sender: sender.String(), Mine: v.Info.IsFromMe, Emoji: reaction.GetText(), At: at},
+		})
+		return err
+	}
 	ext := v.Message.GetExtendedTextMessage()
 	text := v.Message.GetConversation()
 	if text == "" {
@@ -136,12 +177,32 @@ func receive(s *inbox.Store, v *events.Message) error {
 	if text == "" || info.GetExpiration() != 0 {
 		return nil
 	}
-	sender := v.Info.Sender.ToNonAD()
-	if sender.IsEmpty() || (!v.Info.IsFromMe && chat.Server != types.GroupServer && sender != chat) {
-		return nil
-	}
 	_, e := s.Save(inbox.Message{Chat: chat.String(), Sender: sender.String(), Mine: v.Info.IsFromMe, ID: v.Info.ID, At: v.Info.Timestamp, Text: text, Quote: info.GetStanzaID()})
 	return e
+}
+
+// Route only by the envelope. A DM reaction key can name this account
+// from the sender's perspective, or use the peer's alternate address.
+func reactionChatMatches(d *device, v *events.Message, remote string) bool {
+	if remote == "" {
+		return true
+	}
+	jid, err := types.ParseJID(remote)
+	if err != nil || jid.IsEmpty() {
+		return false
+	}
+	jid = jid.ToNonAD()
+	chat := v.Info.Chat.ToNonAD()
+	if jid == chat {
+		return true
+	}
+	if chat.Server == types.GroupServer || jid.Server == types.GroupServer {
+		return false
+	}
+	if v.Info.IsFromMe {
+		return jid == v.Info.RecipientAlt.ToNonAD()
+	}
+	return jid == v.Info.SenderAlt.ToNonAD() || d != nil && (jid == d.Store.GetJID().ToNonAD() || jid == d.Store.GetLID().ToNonAD())
 }
 
 func payload(d *device, chat types.JID, r Request, parent inbox.Message) (*waE2E.Message, error) {

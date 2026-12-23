@@ -39,4 +39,6 @@ Remove `--dry-run` to submit. Use `--remove` in place of `-e EMOJI` to clear a r
 
 For a conversation, add `--watch` to the authorized send. Pass the returned `data.cursor` to `updawg listen @alice --after CURSOR --timeout 120`. Add `--reply-to SENT_ID` only to require a quoted reply. Without `--after`, listening starts now. Exit 3 means the wait timed out.
 
+For reactions, check `data.messages[].reactions` on the original message. To wait for a change, run `updawg listen @alice --reactions --reply-to SENT_ID --timeout 120`. After `send --watch`, pass `--after` with `data.reaction_cursor`. Resume with the last reaction event cursor. An empty emoji with `removed: true` clears that sender’s reaction. Only reactions captured on archived messages are available.
+
 Use `updawg bot status` to inspect bindings. Only bind or run an automatic responder on explicit request.

@@ -56,6 +56,14 @@ cli demo receive -m hello >/dev/null
 cli rolodex add me -T user -t alice@s.whatsapp.net >/dev/null
 cli bot bind scripted -u @me >/dev/null
 start
+sent=$(cli send -u @me -m greeting --watch)
+echo "$sent" | grep -q '"reaction_cursor":0'
+target=$(printf '%s' "$sent" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+cli demo react -m "$target" -e yes >/dev/null
+cli listen @me --reactions --reply-to "$target" --after 0 --timeout 2 | grep -q '"emoji":"yes"'
+cli read -u @me -m "$target" | grep -q '"emoji":"yes"'
+cli demo react -m "$target" --remove >/dev/null
+cli read -u @me -m "$target" | grep -q '"reactions":\[\]'
 ask first "What's updawg?" 'Nothing much. What’s up with you?'
 ask second 'Name the release Nothing much' 'Got it.'
 kill "$worker"; wait "$worker"; worker=

@@ -38,18 +38,18 @@ func TestSessionAndEvents(t *testing.T) {
 	v.Info.Timestamp = time.Now()
 	v.Info.ID = "a"
 	for range 2 {
-		if e = receive(s, v); e != nil {
+		if e = receive(ctx, nil, s, v); e != nil {
 			t.Fatal(e)
 		}
 	}
 	v.Info.ID = "b"
 	v.IsViewOnce = true
-	if e = receive(s, v); e != nil {
+	if e = receive(ctx, nil, s, v); e != nil {
 		t.Fatal(e)
 	}
 	v.IsViewOnce = false
 	v.Info.Sender = types.NewJID("222", types.DefaultUserServer)
-	if e = receive(s, v); e != nil {
+	if e = receive(ctx, nil, s, v); e != nil {
 		t.Fatal(e)
 	}
 	rows, e := s.List(inbox.Query{Limit: 5})

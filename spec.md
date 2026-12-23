@@ -45,12 +45,16 @@ Build a fresh [Cobra](https://github.com/spf13/cobra) tree in `internal/cli`. Re
 | `daemon` | Manage one user service per context and config root via launchd or systemd. Start and stop preserve login startup. Install starts and enables. Uninstall stops and disables. Leave foreground servers, pairing and history intact. |
 | `chats --groups` | Fetch joined group chats through the daemon. Return `chat_id`, `name` and available community metadata. Exclude parent containers and participants. Match `-q` against names, communities and IDs before `-l`. Default to all groups in alphabetical order. Fail if offline. |
 | `chats -q TEXT`, `rolodex` | Filter archived IDs before limiting results. Sync preserves pinned aliases. Bind aliases to verified IDs. Never merge by name or silently retarget a binding. |
-| `send TARGET -m TEXT` | Preserve WhatsApp formatting. Disable link previews. `--reply-to ID` quotes one message in this chat. `--watch` captures a cursor before sending. Return the cursor and accepted message ID. Acceptance does not imply delivery. |
+| `send TARGET -m TEXT` | Preserve WhatsApp formatting. Disable link previews. `--reply-to ID` quotes one message in this chat. `--watch` returns the pre-send `cursor` and `reaction_cursor` with the accepted message ID. Acceptance does not imply delivery. |
 | `read TARGET [-m ID]`, `recent` | Read one chat or message. Recent returns the latest visible message per chat. |
 | `search -q TEXT [TARGET]` | Rank local SQLite FTS5 matches. Filter by `--from`, `--after` and `--before` using RFC 3339 timestamps for time bounds. |
 | `react TARGET -m ID` | Use `-e EMOJI` or `--remove`. Resolve the original sender in groups. |
-| `listen CHAT` | Wait for one inbound message. Support `--continuous`, `--timeout SECONDS`, `--from`, `--reply-to` and `--after CURSOR`. Emit a resume cursor per match. |
+| `listen CHAT` | Wait for one inbound message or use `--reactions` for incoming reaction events. Support `--continuous`, `--timeout SECONDS`, `--from`, `--reply-to` and `--after CURSOR`. Emit a resume cursor per match. |
 | `skill` | Print the embedded skill. Install with `-m/--mode` ([destinations](README.md#agent-skill)) or `-o/--outdir DIR`. Return the path and content hash. Require `-f/--force` to replace bundle files. Preserve unrelated files. |
+
+**Reactions.** Attach current `reactions` to each archived message in `read`, `recent` and `search`. Track one emoji per sender per message. Ignore duplicate and older events. An empty emoji removes the reaction. Revoking the target deletes its reaction history. Never dispatch reactions to bots.
+
+`listen --reactions` has its own cursor. Filter by target with `--reply-to ID`. Emit `target_id`, `sender_id`, `emoji`, `removed`, event ID, chat, timestamp and cursor. Resume with `--after` using a reaction event cursor or the `reaction_cursor` from `send --watch`.
 
 **Targets.** Choose one known DM (`-u/--user @maya`) or group (`-c/--channel '#ride'`). Accept exact WhatsApp IDs and verified international numbers for DMs. `listen` takes the chat positionally. Reject ambiguous targets and missing, deleted or cross-chat quotes. Support offline `--dry-run` for sends and reactions.
 
@@ -66,7 +70,7 @@ Errors include `error.code`, `error.message` and `error.retryable`. Exit codes a
 
 ## Live conversations
 
-1. **Receive.** Deduplicate by context, canonical chat and message ID. Preserve the verified sender. Commit the message and eligible job together. Archive imports without dispatch. After reconnect, process verified missed messages newer than the binding. Ignore echoes, edits, reactions and receipts.
+1. **Receive.** Deduplicate by context, canonical chat and message ID. Preserve the verified sender. Commit the message and eligible job together. Archive imports without dispatch. After reconnect, process verified missed messages newer than the binding. Ignore echoes, edits and receipts for bot routing.
 2. **Route.** Allow one bot per authorized DM. Only new inbound text starts a turn. Revoking a binding cancels pending work. Reject foreign, cancelled or duplicate replies. Derive the destination from the event ID.
 3. **Converse.** Start [Codex App Server](https://learn.chatgpt.com/docs/app-server) over stdio. Persist `thread/start` IDs per context, binding and sender. Use `thread/resume` after restart. Serialize `turn/start` per conversation. Show typing and quote the prompt with the final answer. `/stop` interrupts and clears the queue. `/new` also starts a fresh thread.
 4. **Recover.** Persist turn and outbound IDs before sending. Reconcile interrupted turns and uncertain sends against Codex, echoes and receipts. Report unresolved cases in `bot status`. Never replay blindly.
