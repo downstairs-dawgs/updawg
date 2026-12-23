@@ -4,9 +4,9 @@ Whatsapp dawg?
 
 *The cat speaks WhatsApp. The dog knows who to wake up.*
 
-A Go CLI for WhatsApp, inspired by [clacks](https://github.com/downstairs-dawgs/clacks). Link a device, search local text and route selected DMs to Codex.
+A Go CLI for WhatsApp, inspired by [clacks](https://github.com/downstairs-dawgs/clacks). Link a device, search local text and route selected DMs and groups to Codex.
 
-[Read the spec for 0.1, **Nothing much**.](spec.md)
+[Read the spec for 0.2, **Speak, Rex**.](spec.md)
 
 ## Install
 
@@ -15,14 +15,14 @@ Download the [latest release](https://github.com/downstairs-dawgs/updawg/release
 With Go 1.26 or newer, install a specific release from source.
 
 ```sh
-go install github.com/downstairs-dawgs/updawg/cmd/updawg@v0.1.0
+go install github.com/downstairs-dawgs/updawg/cmd/updawg@v0.2.0
 ```
 
 After upgrading, restart each managed daemon and run `updawg skill --check`.
 
 ## Offline demo
 
-With Go 1.26 or newer, run `sh scripts/smoke.sh`. It builds the binary, starts a daemon and scripted bot, verifies a conversation across a restart and removes the test context. No phone or credentials required.
+With Go 1.26 or newer, run `sh scripts/smoke.sh`. It builds the binary, starts a daemon and scripted bot, verifies DM and group conversations across a restart and removes the test context. No phone or credentials required.
 
 For a persistent demo, use a separate context.
 
@@ -149,9 +149,24 @@ Only new DMs from the bound ID trigger replies. Send `/stop` to cancel or `/new`
 
 Run `go test -race ./...` for the offline restart, replay and cancellation tests.
 
+## Group bots
+
+Rex answers when a message starts with “Rex” or “Hey Rex”, mentions the linked account in WhatsApp, or quotes a `[rex]` message from that account. Replies quote the prompt and carry the `[rex]` signature. Each group shares one thread of addressed messages. Other chat stays local.
+
+Try it with the scripted worker above.
+
+```sh
+./updawg demo receive -C lab --chat pack@g.us -m hello
+./updawg bot bind scripted -C lab -c pack@g.us
+./updawg demo receive -C lab --chat pack@g.us --from bob@lid -m "Rex, what's updawg?"
+./updawg read -C lab -c pack@g.us -l 2
+```
+
+Only the linked account can send `Rex, /stop` to cancel queued and running turns or `Rex, /new` to also reset the thread. Rex skips forwards, signed echoes and recognized bots. To limit reply loops, Rex accepts five prompts per sender per group in 30 seconds. Extra messages stay in the archive.
+
 ## Codex
 
-Use the native Codex CLI (tested with 0.139.0) and a separate OpenAI API key. Linux requires Bubblewrap. macOS uses `sandbox-exec`. Each DM gets its own Codex home. The supervisor removes tools and forwards the conversation to OpenAI. API usage may incur charges. Get the sender’s consent first.
+Use the native Codex CLI (tested with 0.139.0) and a separate OpenAI API key. Linux requires Bubblewrap. macOS uses `sandbox-exec`. Each chat gets its own Codex home. The supervisor removes tools and forwards the conversation to OpenAI. API usage may incur charges. Get participants’ consent first.
 
 With the daemon running and the scripted bot unbound, set `UPDAWG_CODEX_API_KEY` in the worker environment only. Bind a verified contact.
 
@@ -160,7 +175,16 @@ With the daemon running and the scripted bot unbound, set `UPDAWG_CODEX_API_KEY`
 ./updawg bot run codex -C dawg
 ```
 
-Test two turns through the installed Codex App Server with a local model fixture, without a key or a phone.
+For a group, wait for an incoming member message. Verify the group ID with `updawg chats --groups -C dawg`. Use that ID or its pinned alias in place of `#pack`. One worker serves all Codex bindings in that context.
+
+```sh
+updawg bot bind codex -C dawg -c '#pack'
+updawg bot run codex -C dawg
+```
+
+Run `updawg bot unbind codex -C dawg -c '#pack'` to disable replies. Stopping the worker alone leaves the binding and queue intact.
+
+Test DM and group turns through the installed Codex App Server with a local model fixture, without a key or a phone.
 
 ```sh
 UPDAWG_TEST_CODEX=1 go test -race -count=1 ./internal/bot -run TestCodexLocal

@@ -1,6 +1,6 @@
 ---
 name: updawg
-description: Use the updawg CLI to check WhatsApp connectivity, find chats, read or search messages, draft or send replies, react, and wait for live responses.
+description: Use the updawg CLI to check WhatsApp connectivity, find chats, read or search messages, draft or send replies, react, wait for replies, and manage opt-in DM and group bots.
 ---
 
 # updawg
@@ -49,4 +49,10 @@ For a conversation, add `--watch` to the authorized send. Pass the returned `dat
 
 For reactions, check `data.messages[].reactions` on the original message. To wait for a change, run `updawg listen @alice --reactions --reply-to SENT_ID --timeout 120`. After `send --watch`, pass `--after` with `data.reaction_cursor`. Resume with the last reaction event cursor. An empty emoji with `removed: true` clears that sender’s reaction. Only reactions captured on archived messages are available.
 
-Use `updawg bot status` to inspect bindings. Only bind or run an automatic responder on explicit request.
+## Bots
+
+Check `updawg bot status -C NAME` first. Only enable automatic replies on explicit request. Verify the chat and an incoming member message. Codex sends addressed turns and shared thread history to OpenAI. Confirm participant consent. Keep `UPDAWG_CODEX_API_KEY` in the worker environment only.
+
+Bind with `updawg bot bind codex -C NAME -c '#team'` or use `-u @alice` for a DM. Start one `updawg bot run codex -C NAME` worker per context, separate from the daemon. Use `scripted` in an offline demo. Disable the group with `updawg bot unbind codex -C NAME -c '#team'`.
+
+Group members share a thread. Start with “Rex”, mention the linked account in WhatsApp or quote its `[rex]` reply. Rex accepts five prompts per sender per group in 30 seconds. Only the linked account can cancel with `Rex, /stop` or reset with `Rex, /new`.

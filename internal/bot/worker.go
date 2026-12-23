@@ -2,6 +2,7 @@ package bot
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -14,11 +15,14 @@ import (
 )
 
 func Bind(s *inbox.Store, bot, chat string) error {
-	if !strings.HasSuffix(chat, "@s.whatsapp.net") && !strings.HasSuffix(chat, "@lid") {
-		return errors.New("only direct chats can be bound")
+	verified := "sender=chat"
+	if strings.HasSuffix(chat, "@g.us") {
+		verified = "(sender GLOB '?*@s.whatsapp.net' OR sender GLOB '?*@lid')"
+	} else if !inbox.Participant(chat) {
+		return errors.New("unsupported chat")
 	}
 	var count int
-	e := s.QueryRow("SELECT count(*) FROM messages WHERE chat=? AND sender=chat AND mine=0", chat).Scan(&count)
+	e := s.QueryRow("SELECT EXISTS(SELECT 1 FROM messages WHERE chat=? AND mine=0 AND "+verified+")", chat).Scan(&count)
 	if e != nil {
 		return e
 	}
@@ -67,7 +71,7 @@ func Status(s *inbox.Store) ([]Binding, error) {
 	return out, rows.Err()
 }
 
-type Prompt struct{ Text, Thread string }
+type Prompt struct{ Text, Thread, Speaker string }
 type Answer struct{ Text, Thread string }
 type Adapter func(context.Context, Prompt) (Answer, error)
 
@@ -93,13 +97,22 @@ type turn struct {
 
 func next(s *inbox.Store, name string) (turn, error) {
 	var t turn
-	e := s.QueryRow(`SELECT j.seq,j.chat,m.id,m.body,b.thread FROM jobs j
+	var sender string
+	e := s.QueryRow(`SELECT j.seq,j.chat,m.id,m.body,b.thread,m.sender FROM jobs j
  JOIN messages m ON m.seq=j.seq JOIN bindings b ON b.chat=j.chat AND b.bot=j.bot
  WHERE j.bot=? AND j.state='pending' AND NOT EXISTS(
  SELECT 1 FROM jobs active WHERE active.chat=j.chat AND active.state IN ('running','sending'))
- ORDER BY j.seq LIMIT 1`, name).Scan(&t.seq, &t.chat, &t.id, &t.Text, &t.Thread)
+ ORDER BY j.seq LIMIT 1`, name).Scan(&t.seq, &t.chat, &t.id, &t.Text, &t.Thread, &sender)
 	if e != nil {
 		return t, e
+	}
+	if strings.HasSuffix(t.chat, "@g.us") {
+		sum := sha256.Sum256([]byte(t.chat + "\x00" + sender))
+		t.Speaker = fmt.Sprintf("member-%x", sum[:6])
+		t.Text = inbox.GroupText(t.Text)
+		if t.Text == "" {
+			t.Text = "Rex?"
+		}
 	}
 	r, e := s.Exec("UPDATE jobs SET state='running' WHERE seq=? AND state='pending'", t.seq)
 	if e != nil {

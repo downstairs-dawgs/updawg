@@ -7,10 +7,10 @@ import (
 )
 
 func (o *options) bots() *cobra.Command {
-	root := command("bot", "Route authorized DMs to local bots", nil)
+	root := command("bot", "Route selected chats to local bots", nil)
 
 	for _, op := range []string{"bind", "unbind", "run"} {
-		var user string
+		var t target
 		c := o.local(op+" BOT", "Manage a bot for this context", func(c *cobra.Command, s *inbox.Store, a []string) (any, error) {
 			name := a[0]
 			if name != "codex" && name != "scripted" {
@@ -27,12 +27,9 @@ func (o *options) bots() *cobra.Command {
 				}
 				return nil, bot.Run(c.Context(), s, name, adapter)
 			}
-			if user == "" {
-				return nil, usage("choose -u USER")
-			}
-			id, e := s.Resolve(user, false)
+			id, e := t.resolve(s)
 			if e != nil {
-				return nil, failure{e, 5}
+				return nil, e
 			}
 			if op == "bind" {
 				e = bot.Bind(s, name, id)
@@ -43,7 +40,7 @@ func (o *options) bots() *cobra.Command {
 		})
 		c.Args = cobra.ExactArgs(1)
 		if op != "run" {
-			c.Flags().StringVarP(&user, "user", "u", "", "Known DM")
+			t.flags(c)
 		}
 		root.AddCommand(c)
 	}

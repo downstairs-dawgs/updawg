@@ -22,7 +22,7 @@ func TestCodexProtocol(t *testing.T) {
 {"method":"item/completed","params":{"threadId":"T","turnId":"U","item":{"type":"agentMessage","phase":"final_answer","text":"Nothing much"}}}
 {"method":"turn/completed","params":{"threadId":"T","turn":{"id":"U","status":"completed"}}}`
 	var out bytes.Buffer
-	a, e := converse(strings.NewReader(transcript), &out, Prompt{"hi", "T"})
+	a, e := converse(strings.NewReader(transcript), &out, Prompt{Text: "hi", Thread: "T"})
 	if e != nil || a.Text != "Nothing much" || a.Thread != "T" || !strings.Contains(out.String(), "thread/resume") {
 		t.Fatal(e, a, out.String())
 	}
@@ -63,7 +63,11 @@ func TestCodexLocal(t *testing.T) {
 			t.Error("expected chat only")
 		}
 		if !bytes.Contains(body, []byte("What's updawg?")) {
-			t.Errorf("missing input: %d bytes", len(body))
+			t.Error("missing first turn")
+		}
+		group := bytes.Contains(body, []byte("Group question"))
+		if bytes.Contains(body, []byte("You are Rex")) != group || bytes.Contains(body, []byte("member-demo: ")) != group {
+			t.Error("wrong persona or speaker label")
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		msg := object{"id": "msg_a", "type": "message", "role": "assistant", "phase": "final_answer", "status": "completed", "content": []object{{"type": "output_text", "text": "Nothing much", "annotations": []string{}}}}
@@ -81,13 +85,19 @@ func TestCodexLocal(t *testing.T) {
 	dir := t.TempDir()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	var last string
-	for _, text := range []string{"What's updawg?", "What did I ask?"} {
-		a, e := codexTurn(ctx, dir, "local-test", srv.URL+"/v1", Prompt{text, last})
-		if e != nil || a.Text != "Nothing much" || a.Thread == "" || last != "" && a.Thread != last {
-			t.Fatal(e, a)
+	for _, speaker := range []string{"", "member-demo"} {
+		var last string
+		first := "What's updawg?"
+		if speaker != "" {
+			first = "Group question. " + first
 		}
-		last = a.Thread
+		for _, text := range []string{first, "What did I ask?"} {
+			a, e := codexTurn(ctx, dir, "local-test", srv.URL+"/v1", Prompt{Text: text, Thread: last, Speaker: speaker})
+			if e != nil || a.Text != "Nothing much" || a.Thread == "" || last != "" && a.Thread != last {
+				t.Fatal(e, a)
+			}
+			last = a.Thread
+		}
 	}
 }
 
