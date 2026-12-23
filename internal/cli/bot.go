@@ -8,16 +8,23 @@ import (
 
 func (o *options) bots() *cobra.Command {
 	root := command("bot", "Route authorized DMs to local bots", nil)
-	adapters := map[string]bot.Adapter{"scripted": bot.Scripted}
+
 	for _, op := range []string{"bind", "unbind", "run"} {
 		var user string
 		c := o.local(op+" BOT", "Manage a bot for this context", func(c *cobra.Command, s *inbox.Store, a []string) (any, error) {
 			name := a[0]
-			adapter, ok := adapters[name]
-			if !ok {
+			if name != "codex" && name != "scripted" {
 				return nil, usage("unknown bot")
 			}
 			if op == "run" {
+				adapter := bot.Scripted
+				if name == "codex" {
+					var e error
+					adapter, e = bot.Codex(s.Dir)
+					if e != nil {
+						return nil, e
+					}
+				}
 				return nil, bot.Run(c.Context(), s, name, adapter)
 			}
 			if user == "" {
