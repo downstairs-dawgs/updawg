@@ -118,3 +118,23 @@ func TestLostAck(t *testing.T) {
 		t.Fatalf("attempts=%d out=%q error=%v", attempts, out, e)
 	}
 }
+
+func TestDaemonCommands(t *testing.T) {
+	t.Setenv("TMPDIR", "/tmp")
+	dir := t.TempDir()
+	run(t, dir, "config", "init", "lab", "--demo")
+	for _, op := range []string{"start", "stop", "restart", "status", "install", "uninstall"} {
+		out, err := invoke(dir, "daemon", op, "--help")
+		if err != nil || !strings.Contains(out, "updawg daemon "+op) {
+			t.Fatal(op, out, err)
+		}
+	}
+	got := run(t, dir, "daemon", "status")
+	if !strings.Contains(got, `"running":false`) || !strings.Contains(got, `"installed":false`) {
+		t.Fatal(got)
+	}
+	run(t, dir, "config", "init", "unpaired")
+	if _, err := invoke(dir, "daemon", "install", "-C", "unpaired"); err == nil || !strings.Contains(err.Error(), "auth login") {
+		t.Fatal("expected pairing guidance", err)
+	}
+}

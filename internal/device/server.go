@@ -37,6 +37,7 @@ type Request struct {
 	Op, Chat, Text, Quote string
 }
 type Result struct {
+	Service   string `json:"service,omitempty"`
 	Connected bool   `json:"connected"`
 	ID        string `json:"id,omitempty"`
 	Chat      string `json:"chat_id,omitempty"`
@@ -47,6 +48,7 @@ type Result struct {
 	Cursor    *int64 `json:"cursor,omitempty"`
 }
 
+var ErrUnavailable = errors.New("daemon unavailable: run updawg serve for this context")
 var ErrUnknown = errors.New("unknown send outcome: check chat before retrying")
 
 func socket(s *inbox.Store) string { return filepath.Join(s.Dir, "device.sock") }
@@ -57,7 +59,10 @@ func Call(ctx context.Context, s *inbox.Store, r Request) (Result, error) {
 	defer cancel()
 	conn, e := new(net.Dialer).DialContext(ctx, "unix", socket(s))
 	if e != nil {
-		return out, errors.New("daemon unavailable: run updawg serve for this context")
+		if errors.Is(e, os.ErrNotExist) || errors.Is(e, unix.ECONNREFUSED) {
+			return out, ErrUnavailable
+		}
+		return out, e
 	}
 	defer conn.Close()
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
@@ -147,7 +152,7 @@ func Serve(ctx context.Context, s *inbox.Store) error {
 func handle(ctx context.Context, s *inbox.Store, d *device, r Request) Result {
 	connected := s.Demo || d != nil && d.IsConnected() && d.IsLoggedIn()
 	if r.Op == "status" {
-		return Result{Connected: connected}
+		return Result{Connected: connected, Service: os.Getenv("UPDAWG_SERVICE")}
 	}
 	if !connected {
 		return Result{Error: "device disconnected"}

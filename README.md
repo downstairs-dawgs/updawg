@@ -41,6 +41,23 @@ Send a greeting to that number from another phone. In another terminal, run `./u
 
 Remove `--dry-run` to send. Stop the daemon before `auth logout -C dawg`. Logout retains local history. This prototype captures new text while connected. It skips history imports, disappearing messages and view-once content. Use a short `-D` path if the system rejects the Unix socket path.
 
+## Background service
+
+Install a stable binary with `go install ./cmd/updawg`. If `updawg serve` is running in a terminal, stop it with Ctrl+C first. Pairing survives shutdown.
+
+```sh
+updawg daemon start -C dawg       # Start now
+updawg daemon status -C dawg
+updawg daemon restart -C dawg
+updawg daemon install -C dawg     # Start now and at login
+updawg daemon stop -C dawg        # Keep the login setting
+updawg daemon uninstall -C dawg   # Stop and remove login startup
+```
+
+Each service uses the selected context and configuration directory. It runs under launchd on macOS or systemd’s user manager on Linux. No sudo required. Bot workers run separately.
+
+`running` means the local socket responds. `managed` identifies a background service, `connected` reports WhatsApp connectivity and `installed` reports login startup. Uninstall keeps the linked device and archive.
+
 ## Scripted bot
 
 After the demo greeting, start `./updawg serve -C lab` in one terminal. In a second terminal, run the following.
