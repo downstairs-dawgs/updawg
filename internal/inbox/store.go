@@ -1,0 +1,217 @@
+package inbox
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+type Store struct {
+	*sql.DB
+	Dir, Name string
+	Demo      bool
+}
+
+func CheckName(name string) error {
+	if !regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$`).MatchString(name) {
+		return errors.New("use a context name with 1–48 letters, digits, underscores or hyphens")
+	}
+	return nil
+}
+func Active(root string) (string, error) {
+	b, e := os.ReadFile(filepath.Join(root, "active"))
+	if e != nil {
+		return "", errors.New("select a context with -C or create one with config init")
+	}
+	return string(b), nil
+}
+func Select(root, name string) error {
+	if e := CheckName(name); e != nil {
+		return e
+	}
+	if _, e := os.Stat(filepath.Join(root, "contexts", name, "mode")); e != nil {
+		return errors.New("unknown context")
+	}
+	f, e := os.CreateTemp(root, "active-")
+	if e != nil {
+		return e
+	}
+	defer os.Remove(f.Name())
+	_, e = f.WriteString(name)
+	ce := f.Close()
+	if e != nil {
+		return e
+	}
+	if ce != nil {
+		return ce
+	}
+	return os.Rename(f.Name(), filepath.Join(root, "active"))
+}
+func Create(root, name string, demo bool) error {
+	if e := CheckName(name); e != nil {
+		return e
+	}
+	dir := filepath.Join(root, "contexts", name)
+	if e := os.MkdirAll(filepath.Dir(dir), 0700); e != nil {
+		return e
+	}
+	if e := os.Mkdir(dir, 0700); e != nil {
+		return fmt.Errorf("create context: %w", e)
+	}
+	mode := "whatsapp"
+	if demo {
+		mode = "demo"
+	}
+	if e := os.WriteFile(filepath.Join(dir, "mode"), []byte(mode), 0600); e != nil {
+		return e
+	}
+	if _, e := os.Stat(filepath.Join(root, "active")); os.IsNotExist(e) {
+		return Select(root, name)
+	}
+	return nil
+}
+func Open(root, name string) (*Store, error) {
+	if e := CheckName(name); e != nil {
+		return nil, e
+	}
+	dir := filepath.Join(root, "contexts", name)
+	mode, e := os.ReadFile(filepath.Join(dir, "mode"))
+	if e != nil {
+		return nil, errors.New("unknown context")
+	}
+	if string(mode) != "whatsapp" && string(mode) != "demo" {
+		return nil, errors.New("invalid context mode")
+	}
+	db, e := sql.Open("sqlite", filepath.Join(dir, "archive.db"))
+	if e != nil {
+		return nil, e
+	}
+	db.SetMaxOpenConns(1)
+	_, e = db.Exec(`PRAGMA busy_timeout=5000;
+ PRAGMA journal_mode=WAL;
+ CREATE TABLE IF NOT EXISTS messages (
+ seq INTEGER PRIMARY KEY AUTOINCREMENT, chat TEXT NOT NULL, id TEXT NOT NULL,
+ sender TEXT NOT NULL, mine BOOLEAN NOT NULL, at INTEGER NOT NULL,
+ body TEXT NOT NULL, quote TEXT NOT NULL, UNIQUE(chat,id));
+ CREATE INDEX IF NOT EXISTS timeline ON messages(chat,at DESC,seq DESC);
+ CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(body);
+ CREATE TRIGGER IF NOT EXISTS index_body AFTER INSERT ON messages BEGIN
+ INSERT INTO search(rowid,body) VALUES(new.seq,new.body); END;
+ CREATE TRIGGER IF NOT EXISTS forget_body AFTER DELETE ON messages BEGIN
+ DELETE FROM search WHERE rowid=old.seq; END;
+ CREATE TABLE IF NOT EXISTS aliases(name TEXT PRIMARY KEY,chat TEXT NOT NULL);
+ `)
+	if e != nil {
+		db.Close()
+		return nil, e
+	}
+	return &Store{db, dir, name, string(mode) == "demo"}, nil
+}
+
+type Message struct {
+	Seq    int64     `json:"cursor"`
+	Chat   string    `json:"chat_id"`
+	ID     string    `json:"id"`
+	Sender string    `json:"sender_id"`
+	Mine   bool      `json:"from_me"`
+	At     time.Time `json:"at"`
+	Text   string    `json:"text"`
+	Quote  string    `json:"reply_to,omitempty"`
+}
+
+func (s *Store) Save(m Message) (bool, error) {
+	if m.Chat == "" || m.ID == "" || m.Sender == "" || m.At.IsZero() {
+		return false, errors.New("missing message identity")
+	}
+	r, e := s.Exec(`INSERT INTO messages(chat,id,sender,mine,at,body,quote) VALUES(?,?,?,?,?,?,?) ON CONFLICT(chat,id) DO NOTHING`, m.Chat, m.ID, m.Sender, m.Mine, m.At.UnixMilli(), m.Text, m.Quote)
+	if e != nil {
+		return false, e
+	}
+	n, e := r.RowsAffected()
+	return n == 1, e
+}
+
+type Query struct {
+	Chat, ID, Search, Sender, Quote string
+	Recent, Incoming, Asc           bool
+	After                           int64
+	Limit                           int
+}
+
+func (s *Store) List(q Query) ([]Message, error) {
+	if q.Limit < 1 || q.Limit > 100 {
+		return nil, errors.New("limit must be 1–100")
+	}
+	stmt := "SELECT seq,chat,id,sender,mine,at,body,quote FROM messages m WHERE seq>?"
+	args := []any{q.After}
+	for _, p := range [][2]string{{"chat", q.Chat}, {"id", q.ID}, {"sender", q.Sender}, {"quote", q.Quote}} {
+		if p[1] != "" {
+			stmt += " AND " + p[0] + "=?"
+			args = append(args, p[1])
+		}
+	}
+	if q.Search != "" {
+		stmt += " AND seq IN (SELECT rowid FROM search WHERE search MATCH ?)"
+		args = append(args, `"`+strings.ReplaceAll(q.Search, `"`, `""`)+`"`)
+	}
+	if q.Recent {
+		stmt += " AND seq=(SELECT seq FROM messages WHERE chat=m.chat ORDER BY at DESC,seq DESC LIMIT 1)"
+	}
+	if q.Incoming {
+		stmt += " AND mine=0 ORDER BY seq"
+	} else {
+		stmt += " ORDER BY at DESC,seq DESC"
+	}
+	rows, e := s.Query(stmt+" LIMIT ?", append(args, q.Limit)...)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	out := []Message{}
+	for rows.Next() {
+		var m Message
+		var at int64
+		if e := rows.Scan(&m.Seq, &m.Chat, &m.ID, &m.Sender, &m.Mine, &at, &m.Text, &m.Quote); e != nil {
+			return nil, e
+		}
+		m.At = time.UnixMilli(at).UTC()
+		out = append(out, m)
+	}
+	if q.Asc {
+		for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+			out[i], out[j] = out[j], out[i]
+		}
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) Resolve(target string, group bool) (string, error) {
+	name := strings.TrimLeft(target, "@#")
+	var id string
+	err := s.QueryRow("SELECT chat FROM aliases WHERE name=? UNION SELECT chat FROM messages WHERE chat=? LIMIT 1", name, target).Scan(&id)
+	if err != nil {
+		return "", fmt.Errorf("resolve target: %w", err)
+	}
+	if group != strings.HasSuffix(id, "@g.us") {
+		return "", errors.New("wrong chat type")
+	}
+	return id, nil
+}
+func (s *Store) Pin(name, id string, group bool) error {
+	if e := CheckName(name); e != nil {
+		return e
+	}
+	resolved, e := s.Resolve(id, group)
+	if e != nil {
+		return e
+	}
+	_, e = s.Exec("INSERT INTO aliases VALUES(?,?)", name, resolved)
+	return e
+}
