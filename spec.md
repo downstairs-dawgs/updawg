@@ -65,6 +65,10 @@ WhatsApp ⇄ whatsmeow ⇄ updawg serve ⇄ private Unix socket ⇄ updawg CLI
 
 ## CLI contract
 
+Define the command tree with [spf13/cobra](https://github.com/spf13/cobra) in `internal/cli`. Keep `-C/--context` on the root as a [persistent flag](https://cobra.dev/docs/how-to-guides/working-with-flags/). Define `-c` locally so login can use it for the new context name and messaging commands can use it for a group. Validate mutually exclusive targets before opening a session.
+
+Use `RunE` handlers to call Go services and return errors. Let `cmd/updawg` format each error once and choose the exit code. Test help, flag conflicts, and JSON output with a fresh command tree and no WhatsApp connection.
+
 For everyday messaging, use the CLI without a bot. These examples assume a linked personal context with its own daemon running.
 
 ```sh
