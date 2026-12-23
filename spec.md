@@ -17,6 +17,7 @@ updawg
   rolodex   sync | add | list | remove
   send | read | recent | search | react | listen
   chats | serve | status
+  daemon    start | stop | restart | status | install | uninstall
   bot       bind | run | status | unbind
   skill
 ```
@@ -41,6 +42,7 @@ Build a fresh [Cobra](https://github.com/spf13/cobra) tree in `internal/cli`. Re
 | --- | --- |
 | `auth`, `config` | First login selects the active context. `config switch -C NAME` changes it. Elsewhere `-C/--context` overrides it once. Login accepts `-c NAME`. `-D/--config-dir` selects the configuration directory. |
 | `serve`, `status` | One foreground daemon per context. Report connectivity, backlog and last sync separately from pairing. Logout unlinks but retains history. After shutdown and logout, `config purge -C NAME` previews local deletion. Require `--confirm` to delete. |
+| `daemon` | Manage one user service per context and config root via launchd or systemd. Start and stop preserve login startup. Install starts and enables. Uninstall stops and disables. Leave foreground servers, pairing and history intact. |
 | `chats -q TEXT`, `rolodex` | Discover chats. Sync preserves pinned aliases. Bind aliases to verified IDs. Never merge by name or silently retarget a binding. |
 | `send TARGET -m TEXT` | Preserve WhatsApp formatting. Disable link previews. `--reply-to ID` quotes one message in this chat. `--watch` captures a cursor before sending. Return the cursor and accepted message ID. Acceptance does not imply delivery. |
 | `read TARGET [-m ID]`, `recent` | Read one chat or message. Recent returns the latest visible message per chat. |
