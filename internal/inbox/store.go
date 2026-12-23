@@ -196,6 +196,30 @@ func (s *Store) List(q Query) ([]Message, error) {
 	return out, rows.Err()
 }
 
+// ChatIDs filters before paging and never loads message bodies.
+func (s *Store) ChatIDs(query string, asc bool, limit int) ([]string, error) {
+	order := "DESC"
+	if asc {
+		order = "ASC"
+	}
+	rows, err := s.Query(`SELECT chat FROM messages m WHERE instr(chat,?)>0
+ AND seq=(SELECT seq FROM messages WHERE chat=m.chat ORDER BY at DESC,seq DESC LIMIT 1)
+ ORDER BY at `+order+`, seq `+order+` LIMIT ?`, query, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 func (s *Store) Resolve(target string, group bool) (string, error) {
 	name := strings.TrimLeft(target, "@#")
 	var id string

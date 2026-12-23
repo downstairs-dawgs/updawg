@@ -37,15 +37,16 @@ type Request struct {
 	Op, Chat, Text, Quote string
 }
 type Result struct {
-	Service   string `json:"service,omitempty"`
-	Connected bool   `json:"connected"`
-	ID        string `json:"id,omitempty"`
-	Chat      string `json:"chat_id,omitempty"`
-	State     string `json:"state,omitempty"`
-	Error     string `json:"error,omitempty"`
-	Unknown   bool   `json:"unknown,omitempty"`
-	Warning   string `json:"warning,omitempty"`
-	Cursor    *int64 `json:"cursor,omitempty"`
+	Groups    []Group `json:"groups,omitzero"`
+	Service   string  `json:"service,omitempty"`
+	Connected bool    `json:"connected"`
+	ID        string  `json:"id,omitempty"`
+	Chat      string  `json:"chat_id,omitempty"`
+	State     string  `json:"state,omitempty"`
+	Error     string  `json:"error,omitempty"`
+	Unknown   bool    `json:"unknown,omitempty"`
+	Warning   string  `json:"warning,omitempty"`
+	Cursor    *int64  `json:"cursor,omitempty"`
 }
 
 var ErrUnavailable = errors.New("daemon unavailable: run updawg serve for this context")
@@ -71,7 +72,7 @@ func Call(ctx context.Context, s *inbox.Store, r Request) (Result, error) {
 	if e == nil {
 		e = json.NewDecoder(conn).Decode(&out)
 	}
-	if out.Unknown || e != nil && r.Op != "status" {
+	if out.Unknown || e != nil && (r.Op == "send" || r.Op == "react") {
 		return out, ErrUnknown
 	}
 	if out.Error != "" {
@@ -156,6 +157,12 @@ func handle(ctx context.Context, s *inbox.Store, d *device, r Request) Result {
 	}
 	if !connected {
 		return Result{Error: "device disconnected"}
+	}
+	if r.Op == "groups" {
+		if s.Demo {
+			return Result{Error: "group discovery requires WhatsApp"}
+		}
+		return joinedGroups(ctx, d)
 	}
 	if (r.Op != "send" && r.Op != "react") || r.Chat == "" || r.Op == "send" && strings.TrimSpace(r.Text) == "" || r.Op == "react" && r.Quote == "" {
 		return Result{Error: "invalid request"}
