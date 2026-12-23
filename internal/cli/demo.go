@@ -3,6 +3,7 @@ package cli
 import (
 	"crypto/rand"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/downstairs-dawgs/updawg/internal/inbox"
@@ -10,7 +11,8 @@ import (
 )
 
 func (o *options) demo() *cobra.Command {
-	var text, chat, id string
+	var text, chat, id, from, quote string
+	var mine, mentioned bool
 	d := command("demo", "Exercise an isolated synthetic inbox", nil)
 	receive := o.local("receive", "Insert a synthetic inbound text", func(c *cobra.Command, s *inbox.Store, a []string) (any, error) {
 		if !s.Demo {
@@ -23,12 +25,30 @@ func (o *options) demo() *cobra.Command {
 			id = rand.Text()
 		}
 		m := inbox.Message{Chat: chat, Sender: chat, ID: id, Text: text, At: time.Now().UTC()}
-		ok, e := s.Save(m)
+		var ok bool
+		var e error
+		if strings.HasSuffix(chat, "@g.us") {
+			m.Sender, m.Mine, m.Quote = from, mine, quote
+			if mine {
+				m.Sender = "self@lid"
+			}
+			ok, e = s.ReceiveGroup(m, mentioned)
+		} else {
+			if mine || mentioned || quote != "" || c.Flags().Changed("from") {
+				return nil, usage("group flags require a group chat")
+			}
+			ok, e = s.Save(m)
+		}
 		return result{"inserted": ok, "id": id, "chat_id": chat}, e
 	})
 	receive.Flags().StringVarP(&text, "message", "m", "", "Message text")
 	receive.Flags().StringVar(&chat, "chat", "alice@s.whatsapp.net", "Synthetic chat ID")
 	receive.Flags().StringVar(&id, "id", "", "Stable ID to simulate replay")
+	receive.Flags().StringVar(&from, "from", "alice@lid", "Synthetic group participant")
+	receive.Flags().StringVar(&quote, "reply-to", "", "Quoted group message ID")
+	receive.Flags().BoolVar(&mine, "from-me", false, "Simulate the linked group participant")
+	receive.Flags().BoolVar(&mentioned, "mention-self", false, "Simulate a native mention of the linked account")
+	receive.MarkFlagsMutuallyExclusive("from", "from-me")
 	var target, emoji, sender string
 	var remove bool
 	react := o.local("react", "Simulate an incoming reaction to an archived message", func(c *cobra.Command, s *inbox.Store, _ []string) (any, error) {

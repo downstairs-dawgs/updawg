@@ -134,15 +134,29 @@ type Message struct {
 }
 
 func (s *Store) Save(m Message) (bool, error) {
+	seq, err := insertMessage(s, m)
+	return seq != 0, err
+}
+
+func insertMessage(db interface {
+	Exec(string, ...any) (sql.Result, error)
+}, m Message) (int64, error) {
 	if m.Chat == "" || m.ID == "" || m.Sender == "" || m.At.IsZero() {
-		return false, errors.New("missing message identity")
+		return 0, errors.New("missing message identity")
 	}
-	r, e := s.Exec(`INSERT INTO messages(chat,id,sender,mine,at,body,quote) VALUES(?,?,?,?,?,?,?) ON CONFLICT(chat,id) DO NOTHING`, m.Chat, m.ID, m.Sender, m.Mine, m.At.UnixMilli(), m.Text, m.Quote)
+	// Never allow a group event to satisfy the direct-message trigger.
+	if m.Chat == m.Sender && strings.HasSuffix(m.Chat, "@g.us") {
+		return 0, errors.New("missing participant")
+	}
+	r, e := db.Exec(`INSERT INTO messages(chat,id,sender,mine,at,body,quote) VALUES(?,?,?,?,?,?,?) ON CONFLICT(chat,id) DO NOTHING`, m.Chat, m.ID, m.Sender, m.Mine, m.At.UnixMilli(), m.Text, m.Quote)
 	if e != nil {
-		return false, e
+		return 0, e
 	}
 	n, e := r.RowsAffected()
-	return n == 1, e
+	if e != nil || n == 0 {
+		return 0, e
+	}
+	return r.LastInsertId()
 }
 
 type Query struct {

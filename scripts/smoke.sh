@@ -37,11 +37,19 @@ start() {
 
 ask() {
     printf 'You: %s\n' "$2"
-    cli demo receive --id "$1" -m "$2" >/dev/null
+    if [ "$#" -eq 4 ]; then
+        cli demo receive --chat pack@g.us --from "$4" --id "$1" -m "$2" >/dev/null
+    else
+        cli demo receive --id "$1" -m "$2" >/dev/null
+    fi
     attempts=0
     while :; do
         kill -0 "$worker"
-        reply=$(cli read -u @me -l 1)
+        if [ "$#" -eq 4 ]; then
+            reply=$(cli read -c '#pack' -l 1)
+        else
+            reply=$(cli read -u @me -l 1)
+        fi
         case "$reply" in
             *'"from_me":true'*"\"text\":\"$3\""*"\"reply_to\":\"$1\""*) break ;;
         esac
@@ -71,10 +79,16 @@ cli demo react -m "$target" --remove >/dev/null
 cli read -u @me -m "$target" | grep -q '"reactions":\[\]'
 ask first "What's updawg?" 'Nothing much. What’s up with you?'
 ask second 'Name the release Nothing much' 'Got it.'
+cli demo receive --chat pack@g.us -m hello >/dev/null
+cli rolodex add pack -T group -t pack@g.us >/dev/null
+cli bot bind scripted -c '#pack' >/dev/null
+ask pack-one 'Rex, name the release Nothing much' '`[rex]` Got it.' alice@lid
 kill "$worker"; wait "$worker"; worker=
 kill "$daemon"; wait "$daemon"; daemon=
 echo 'Restarting daemon and bot.'
 start
 ask third 'What did we name the release?' 'Nothing much'
 cli demo receive --id third -m 'duplicate' | grep -q '"inserted":false'
+ask pack-two 'Rex, what did we name the release?' '`[rex]` Nothing much' bob@lid
+cli bot unbind scripted -c '#pack' >/dev/null
 echo 'Offline smoke test passed.'

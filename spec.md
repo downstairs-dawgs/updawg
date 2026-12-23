@@ -1,4 +1,4 @@
-# updawg 0.1 · Nothing much
+# updawg 0.2 · Speak, Rex
 
 One Go binary for macOS and Linux. [whatsmeow](https://github.com/tulir/whatsmeow) connects a linked device to WhatsApp. The CLI and bots share a local daemon.
 
@@ -51,6 +51,7 @@ Build a fresh [Cobra](https://github.com/spf13/cobra) tree in `internal/cli`. Re
 | `react TARGET -m ID` | Use `-e EMOJI` or `--remove`. Resolve the original sender in groups. |
 | `listen CHAT` | Wait for one inbound message or use `--reactions` for incoming reaction events. Support `--continuous`, `--timeout SECONDS`, `--from`, `--reply-to` and `--after CURSOR`. Emit a resume cursor per match. |
 | `version` | Print the release version. Accept `--version` too. |
+| `bot bind BOT TARGET` | Require a prior inbound text from a peer. Choose `scripted` or `codex`. Allow one binding per chat. Use `bot unbind BOT TARGET` to cancel pending and running work. |
 | `skill` | Print the embedded skill. `--check` reports installed versions against the embedded bundle without writing. Warn about stale installs on stderr. Install with `-m/--mode` ([destinations](README.md#agent-skill)) or `-o/--outdir DIR`. Return the path and content hash. Require `-f/--force` to replace bundle files. Preserve unrelated files. |
 
 **Reactions.** Attach current `reactions` to each archived message in `read`, `recent` and `search`. Track one emoji per sender per message. Ignore duplicate and older events. An empty emoji removes the reaction. Revoking the target deletes its reaction history. Never dispatch reactions to bots.
@@ -76,16 +77,12 @@ Errors include `error.code`, `error.message` and `error.retryable`. Exit codes a
 ## Live conversations
 
 1. **Receive.** Deduplicate by context, canonical chat and message ID. Preserve the verified sender. Commit the message and eligible job together. Archive imports without dispatch. After reconnect, process verified missed messages newer than the binding. Ignore echoes, edits and receipts for bot routing.
-2. **Route.** Allow one bot per authorized DM. Only new inbound text starts a turn. Revoking a binding cancels pending work. Reject foreign, cancelled or duplicate replies. Derive the destination from the event ID.
-3. **Converse.** Start [Codex App Server](https://learn.chatgpt.com/docs/app-server) over stdio. Persist `thread/start` IDs per context, binding and sender. Use `thread/resume` after restart. Serialize `turn/start` per conversation. Show typing and quote the prompt with the final answer. `/stop` interrupts and clears the queue. `/new` also starts a fresh thread.
-4. **Recover.** Persist turn and outbound IDs before sending. Reconcile interrupted turns and uncertain sends against Codex, echoes and receipts. Report unresolved cases in `bot status`. Never replay blindly.
+2. **Route.** Queue new inbound DM text. In groups, require a participant and a direct address (“Rex”, “Hey Rex”), a native mention of the linked phone or LID, or a quote of that account’s signed `[rex]` post in the same group. Accept addressed messages from the linked phone. Skip forwards, signed echoes and recognized bots. Limit each participant to five turns per group in 30 seconds.
+3. **Converse.** Start [Codex App Server](https://learn.chatgpt.com/docs/app-server) over stdio. Resume one thread per binding after restart. Serialize turns per chat. Use group-specific speaker labels and mask numeric mentions. Only addressed turns enter group memory. Quote each answer’s prompt and sign group replies with `[rex]`.
+4. **Control.** `/stop` cancels queued and running work. `/new` also clears the thread. In groups, require an addressed command from the linked account. Ignore other members’ commands. Binding changes require local CLI access.
+5. **Send.** The worker submits the job ID, chat, quote and answer over the private daemon socket. Check the running job, chat, sender, binding and quoted message before sending. Record the outbound ID before submission. Report uncertain sends in `bot status`. Never replay blindly.
 
-Workers exchange newline-delimited JSON over a private Unix socket. The daemon sends `message` or `cancel`. Workers return `typing`, `reply` or `error`.
-
-```jsonl
-{"v":1,"type":"message","event_id":"e42","conversation":"c7","text":"What’s updawg?"}
-{"v":1,"type":"reply","event_id":"e42","text":"Nothing much. What’s up with you?"}
-```
+In a demo context, use `demo receive --chat pack@g.us` with `--from ID` or `--from-me`. Simulate native mentions with `--mention-self` and quotes with `--reply-to ID`.
 
 Isolate workers from session keys, control sockets, credentials and unrelated projects. Disable tools by default. Grant access locally. Block startup if isolation fails. Disclose which messages reach the model provider.
 
@@ -97,4 +94,4 @@ Use semantic tags (`vX.Y.Z`). Publish macOS and Linux tarballs for amd64 and arm
 
 Test with synthetic events in CI. Verify restart continuity, sender isolation, cancellation, duplicate suppression, immediate replies, ambiguous aliases and offline reads. Simulate lost acknowledgement and assert one attempt with exit 7. Run live smoke tests with consenting participants.
 
-Defer group bots, self-chat, `files upload`, `files download`, scheduling and remote deletion.
+Defer self-chat, `files upload`, `files download`, scheduling and remote deletion.

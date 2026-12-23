@@ -208,6 +208,19 @@ func handle(ctx context.Context, s *inbox.Store, d *device, r Request) Result {
 	if r.Quote != "" {
 		parent = rows[0]
 	}
+	if r.Job != 0 {
+		if r.Op != "send" || parent.Seq != r.Job || parent.Chat != r.Chat {
+			return Result{Error: "invalid reply"}
+		}
+		if strings.HasSuffix(r.Chat, "@g.us") {
+			if !inbox.Participant(parent.Sender) {
+				return Result{Error: "invalid group participant"}
+			}
+			r.Text = inbox.RexSignature + " " + strings.TrimSpace(strings.TrimPrefix(r.Text, inbox.RexSignature))
+		} else if parent.Mine || parent.Sender != r.Chat {
+			return Result{Error: "invalid reply"}
+		}
+	}
 	var tags []inbox.Contact
 	if withMentions {
 		roster, err := members(ctx, d, r.Chat)
@@ -252,9 +265,6 @@ func handle(ctx context.Context, s *inbox.Store, d *device, r Request) Result {
 		state = "accepted"
 	}
 	if r.Job != 0 {
-		if r.Op != "send" || parent.Seq != r.Job || parent.Mine || parent.Sender != r.Chat {
-			return Result{Error: "invalid reply"}
-		}
 		claim, e := s.Exec(`UPDATE jobs SET state='sending',outbound=? WHERE seq=? AND chat=? AND state='running'
  AND EXISTS(SELECT 1 FROM bindings b WHERE b.chat=jobs.chat AND b.bot=jobs.bot)`, id, r.Job, r.Chat)
 		if e != nil {

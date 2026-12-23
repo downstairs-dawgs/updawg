@@ -177,8 +177,31 @@ func receive(ctx context.Context, d *device, s *inbox.Store, v *events.Message) 
 	if text == "" || info.GetExpiration() != 0 {
 		return nil
 	}
-	_, e := s.Save(inbox.Message{Chat: chat.String(), Sender: sender.String(), Mine: v.Info.IsFromMe, ID: v.Info.ID, At: v.Info.Timestamp, Text: text, Quote: info.GetStanzaID()})
+	m := inbox.Message{Chat: chat.String(), Sender: sender.String(), Mine: v.Info.IsFromMe, ID: v.Info.ID, At: v.Info.Timestamp, Text: text, Quote: info.GetStanzaID()}
+	automated := sender.IsBot() || v.Info.SenderAlt.ToNonAD().IsBot() || v.Info.MsgBotInfo != (types.MsgBotInfo{})
+	if chat.Server == types.GroupServer && inbox.Participant(m.Sender) && !automated && !info.GetIsForwarded() {
+		_, err := s.ReceiveGroup(m, mentionsSelf(d, info.GetMentionedJID()))
+		return err
+	}
+	_, e := s.Save(m)
 	return e
+}
+
+func mentionsSelf(d *device, mentions []string) bool {
+	if d == nil {
+		return false
+	}
+	for _, raw := range mentions {
+		id, err := types.ParseJID(raw)
+		if err != nil || id.IsEmpty() {
+			continue
+		}
+		id = id.ToNonAD()
+		if id == d.Store.GetJID().ToNonAD() || id == d.Store.GetLID().ToNonAD() {
+			return true
+		}
+	}
+	return false
 }
 
 // Route only by the envelope. A DM reaction key can name this account
