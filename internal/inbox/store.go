@@ -2,6 +2,7 @@ package inbox
 
 import (
 	"database/sql"
+	_ "embed"
 	"errors"
 	"fmt"
 	"os"
@@ -12,6 +13,9 @@ import (
 
 	_ "modernc.org/sqlite"
 )
+
+//go:embed routing.sql
+var routing string
 
 type Store struct {
 	*sql.DB
@@ -107,7 +111,7 @@ func Open(root, name string) (*Store, error) {
  CREATE TRIGGER IF NOT EXISTS forget_body AFTER DELETE ON messages BEGIN
  DELETE FROM search WHERE rowid=old.seq; END;
  CREATE TABLE IF NOT EXISTS aliases(name TEXT PRIMARY KEY,chat TEXT NOT NULL);
- `)
+ ` + routing)
 	if e != nil {
 		db.Close()
 		return nil, e
