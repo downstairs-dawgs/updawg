@@ -190,7 +190,8 @@ func (o *options) read(verb string) *cobra.Command {
 	return c
 }
 func (o *options) directory() *cobra.Command {
-	cmd := command("rolodex", "Manage local aliases", nil)
+	cmd := command("rolodex", "Manage contact names and pinned aliases", nil)
+	o.contacts(cmd)
 	var id, kind string
 	add := o.local("add NAME", "Pin an alias to a known chat", func(c *cobra.Command, s *inbox.Store, a []string) (any, error) {
 		if kind != "user" && kind != "group" {

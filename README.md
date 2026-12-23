@@ -60,6 +60,20 @@ With the linked daemon connected, run `updawg chats --groups -C dawg`. Add `-q T
 
 Plain `updawg chats` lists archived chat IDs offline. Group discovery does not import messages or authorize sends. After upgrading the binary, restart the service with `updawg daemon restart -C dawg`.
 
+## Contacts and mentions
+
+Sync sender and reactor names from the linked device. Omit the target to sync all archived chats. Saved names take priority over business and profile names. Unknown contacts keep their IDs.
+
+```sh
+updawg rolodex sync -c '#team'
+updawg read -c '#team' -m "$ID"
+updawg rolodex lookup "$SENDER_ID"
+updawg rolodex add maya -T user -t "$SENDER_ID"
+updawg send -c '#team' --mention @maya -m 'Thanks @maya!' --dry-run
+```
+
+Verify `mentions` in the preview before sending. Repeat `--mention` for multiple people. Use a pinned alias, unique full name or exact member ID. An omitted handle is appended. Mention previews and sends check live group membership. Quotes work with `--reply-to`.
+
 ## Agent skill
 
 Run `go install ./cmd/updawg`, then install the skill for your client. Start a new session and ask “Use updawg to check my WhatsApp connection.” Installing the skill leaves automatic replies off.

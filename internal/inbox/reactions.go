@@ -22,10 +22,11 @@ END;
 `
 
 type Reaction struct {
-	Sender string    `json:"sender_id"`
-	Mine   bool      `json:"from_me"`
-	Emoji  string    `json:"emoji"`
-	At     time.Time `json:"at"`
+	SenderName string    `json:"sender_name,omitempty"`
+	Sender     string    `json:"sender_id"`
+	Mine       bool      `json:"from_me"`
+	Emoji      string    `json:"emoji"`
+	At         time.Time `json:"at"`
 }
 
 type ReactionEvent struct {
@@ -56,8 +57,8 @@ func (s *Store) SaveReaction(r ReactionEvent) (bool, error) {
 }
 
 func (s *Store) IncomingReactions(q Query) ([]ReactionEvent, error) {
-	rows, err := s.Query(`SELECT r.seq,r.chat,r.id,m.id,r.sender,r.at,r.emoji
- FROM reactions r JOIN messages m ON m.seq=r.message_seq
+	rows, err := s.Query(`SELECT r.seq,r.chat,r.id,m.id,r.sender,r.at,r.emoji,coalesce(c.name,'')
+ FROM reactions r JOIN messages m ON m.seq=r.message_seq LEFT JOIN contacts c ON c.id=r.sender
  WHERE r.chat=? AND r.seq>? AND r.mine=0 AND (?='' OR r.sender=?) AND (?='' OR m.id=?)
  ORDER BY r.seq LIMIT 100`, q.Chat, q.After, q.Sender, q.Sender, q.Quote, q.Quote)
 	if err != nil {
@@ -68,7 +69,7 @@ func (s *Store) IncomingReactions(q Query) ([]ReactionEvent, error) {
 	for rows.Next() {
 		var r ReactionEvent
 		var at int64
-		if err := rows.Scan(&r.Seq, &r.Chat, &r.ID, &r.Target, &r.Sender, &at, &r.Emoji); err != nil {
+		if err := rows.Scan(&r.Seq, &r.Chat, &r.ID, &r.Target, &r.Sender, &at, &r.Emoji, &r.SenderName); err != nil {
 			return nil, err
 		}
 		r.At = time.UnixMilli(at).UTC()

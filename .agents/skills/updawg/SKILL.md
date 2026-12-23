@@ -26,9 +26,15 @@ updawg recent -l 5
 
 Reads use a partial local archive. `recent` returns one message per chat. An empty result cannot rule out older messages.
 
+## Contacts and mentions
+
+Use `updawg rolodex sync -c '#team'` to resolve archived senders and reactors in one group through the daemon. Read the message again for `sender_name`. Use `updawg rolodex lookup ID` for the cached name and source. Names can be self-reported. Never guess a missing name or expose a private phone number.
+
+For an authorized group tag, use `updawg send -c '#team' --mention @maya -m 'Thanks @maya!' --dry-run`. Repeat `--mention` for each person. It accepts a pinned alias, unique name or exact ID. An omitted tag is appended. Check the live preview’s `mentions` against the intended IDs. Prefer exact IDs for reactors and stop on ambiguity. Plain @text does not notify anyone.
+
 ## Reply and listen
 
-Preview drafts offline. Only send or react when the user has authorized the action, target and content. Pass message text as a single literal argument. Check the preview's `chat_id` and any quoted message in that chat.
+Preview drafts with `--dry-run`. Mentions require the connected daemon. Only send or react when the user has authorized the action, target and content. Pass message text as a single literal argument. Check the preview's `chat_id` and any quoted message in that chat.
 
 ```sh
 updawg send -u @alice -m 'On my way' --reply-to MESSAGE_ID --dry-run

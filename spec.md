@@ -14,7 +14,7 @@ Follow [clacks](https://github.com/downstairs-dawgs/clacks/blob/835598caafb01cc7
 updawg
   auth      login | status | logout
   config    init | contexts | switch | info | purge
-  rolodex   sync | add | list | remove
+  rolodex   sync | lookup | add | list | remove
   send | read | recent | search | react | listen
   chats | serve | status
   daemon    start | stop | restart | status | install | uninstall
@@ -56,7 +56,11 @@ Build a fresh [Cobra](https://github.com/spf13/cobra) tree in `internal/cli`. Re
 
 `listen --reactions` has its own cursor. Filter by target with `--reply-to ID`. Emit `target_id`, `sender_id`, `emoji`, `removed`, event ID, chat, timestamp and cursor. Resume with `--after` using a reaction event cursor or the `reaction_cursor` from `send --watch`.
 
-**Targets.** Choose one known DM (`-u/--user @maya`) or group (`-c/--channel '#ride'`). Accept exact WhatsApp IDs and verified international numbers for DMs. `listen` takes the chat positionally. Reject ambiguous targets and missing, deleted or cross-chat quotes. Support offline `--dry-run` for sends and reactions.
+**Names.** `rolodex sync [TARGET]` refreshes names for archived senders and reactors from the device contact store. Match phone and linked IDs. Store names separately from pinned aliases. `rolodex lookup ID` reads a cached name and source. Include known `sender_name` values in message and reaction results.
+
+**Mentions.** Repeat `send -c GROUP --mention MEMBER` to tag current participants by pinned alias, unique name or exact ID. Resolve aliases first. Reject duplicates, ambiguity and nonmembers. Replace explicit handles or append missing tags. Preserve quotes. Verify live membership for previews and sends. Return resolved `mentions`.
+
+**Targets.** Choose one known DM (`-u/--user @maya`) or group (`-c/--channel '#ride'`). Accept exact WhatsApp IDs and verified international numbers for DMs. `listen` takes the chat positionally. Reject ambiguous targets and missing, deleted or cross-chat quotes. Support offline `--dry-run` for untagged sends and reactions.
 
 **Reads.** Work offline without sending receipts. Return `source.coverage` and `source.last_sync_at`. Never assume complete history. Default to 20 results, maximum 100 (`-l/--limit`). Sort each page by time with `--order asc|desc`, newest first by default. Bind read and search cursors to context and query. Reject stale cursors.
 
