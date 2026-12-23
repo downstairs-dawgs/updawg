@@ -19,7 +19,7 @@ updawg
   chats | serve | status
   daemon    start | stop | restart | status | install | uninstall
   bot       bind | run | status | unbind
-  skill
+  skill | version
 ```
 
 Proposed setup with a fictional sender ID. Pair the bot account by terminal QR. Send it a greeting from your phone, verify the sender locally, then enable replies.
@@ -50,7 +50,8 @@ Build a fresh [Cobra](https://github.com/spf13/cobra) tree in `internal/cli`. Re
 | `search -q TEXT [TARGET]` | Rank local SQLite FTS5 matches. Filter by `--from`, `--after` and `--before` using RFC 3339 timestamps for time bounds. |
 | `react TARGET -m ID` | Use `-e EMOJI` or `--remove`. Resolve the original sender in groups. |
 | `listen CHAT` | Wait for one inbound message or use `--reactions` for incoming reaction events. Support `--continuous`, `--timeout SECONDS`, `--from`, `--reply-to` and `--after CURSOR`. Emit a resume cursor per match. |
-| `skill` | Print the embedded skill. Install with `-m/--mode` ([destinations](README.md#agent-skill)) or `-o/--outdir DIR`. Return the path and content hash. Require `-f/--force` to replace bundle files. Preserve unrelated files. |
+| `version` | Print the release version. Accept `--version` too. |
+| `skill` | Print the embedded skill. `--check` reports installed versions against the embedded bundle without writing. Warn about stale installs on stderr. Install with `-m/--mode` ([destinations](README.md#agent-skill)) or `-o/--outdir DIR`. Return the path and content hash. Require `-f/--force` to replace bundle files. Preserve unrelated files. |
 
 **Reactions.** Attach current `reactions` to each archived message in `read`, `recent` and `search`. Track one emoji per sender per message. Ignore duplicate and older events. An empty emoji removes the reaction. Revoking the target deletes its reaction history. Never dispatch reactions to bots.
 
@@ -91,6 +92,8 @@ Isolate workers from session keys, control sockets, credentials and unrelated pr
 Keep separate session and application databases per context. Restrict files and sockets to the owner. Version migrations. Exclude keys, pairing codes and messages from logs. Skip view-once content, honor expiry and remove revoked content from search. Local purge cannot erase provider copies.
 
 ## Release checks
+
+Use semantic tags (`vX.Y.Z`). Publish macOS and Linux tarballs for amd64 and arm64 with SHA-256 checksums. Include the binary, license and README.
 
 Test with synthetic events in CI. Verify restart continuity, sender isolation, cancellation, duplicate suppression, immediate replies, ambiguous aliases and offline reads. Simulate lost acknowledgement and assert one attempt with exit 7. Run live smoke tests with consenting participants.
 

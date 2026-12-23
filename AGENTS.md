@@ -1,6 +1,6 @@
 # updawg
 
-Read [spec.md](spec.md) for the CLI, daemon and bot contracts. Keep [README.md](README.md) current with project status. Update the spec and tests when behavior changes. Update [.agents/skills/updawg/SKILL.md](.agents/skills/updawg/SKILL.md) with every feature. Verify the embedded skill and refresh installed copies after upgrading.
+Read [spec.md](spec.md) for the CLI, daemon and bot contracts. Update [README.md](README.md), the [agent skill](.agents/skills/updawg/SKILL.md), the spec and tests with every feature. Verify the embedded skill and refresh installed copies after upgrading.
 
 ## Writing
 
@@ -44,3 +44,7 @@ sh scripts/smoke.sh
 For Codex changes, also run `UPDAWG_TEST_CODEX=1 go test -race -count=1 ./internal/bot -run TestCodexLocal` with the native CLI and local fixture.
 
 Record new checks here as tooling changes. Fix failures before committing.
+
+## Releases
+
+Tag the tested merge on `main` with a new semantic version. Run `sh scripts/release.sh "$tag" "$out"` from a clean checkout with a fresh output path outside the repo. Verify the four archives, `checksums.txt`, the native binary’s `--version` and its embedded skill. Push the tag and publish the assets on GitHub. Verify the release and checksums. Never move a published tag.

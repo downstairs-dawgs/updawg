@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/downstairs-dawgs/updawg/internal/inbox"
+	"github.com/downstairs-dawgs/updawg/internal/skill"
 	"github.com/spf13/cobra"
 )
 
@@ -63,12 +64,29 @@ func (o *options) local(use, desc string, run action) *cobra.Command {
 func Root() *cobra.Command {
 	o := new(options)
 	r := command("updawg", "WhatsApp for people and bots", nil)
+	r.Version = buildVersion()
+	r.SetVersionTemplate("updawg {{.Version}}\n")
 	r.SilenceErrors = true
 	r.SilenceUsage = true
 	r.SetFlagErrorFunc(func(_ *cobra.Command, e error) error { return failure{e, 2} })
 	r.PersistentFlags().StringVarP(&o.root, "config-dir", "D", "", "Private configuration directory")
 	r.PersistentFlags().StringVarP(&o.name, "context", "C", "", "Account context")
 	r.PersistentPreRunE = func(c *cobra.Command, a []string) error {
+		switch c.Name() {
+		case "version", "skill":
+			return nil
+		case "help", "completion", "__complete", "__completeNoDesc":
+		default:
+			statuses, err := skill.Check("", "")
+			if err != nil {
+				fmt.Fprintln(c.ErrOrStderr(), "Warning: could not check updawg skills:", err)
+			}
+			for _, status := range statuses {
+				if !status.Current {
+					fmt.Fprintln(c.ErrOrStderr(), "Warning:", status.Warning())
+				}
+			}
+		}
 		if o.root == "" {
 			dir, e := os.UserConfigDir()
 			if e != nil {
@@ -83,7 +101,7 @@ func Root() *cobra.Command {
 		o.root = path
 		return nil
 	}
-	r.AddCommand(o.config(), o.directory(), o.demo(), o.bots(), o.daemon(), o.skill(), o.chats())
+	r.AddCommand(versionCommand(), o.config(), o.directory(), o.demo(), o.bots(), o.daemon(), o.skill(), o.chats())
 	o.live(r)
 	for _, verb := range []string{"read", "search", "recent"} {
 		r.AddCommand(o.read(verb))

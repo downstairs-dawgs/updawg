@@ -8,6 +8,18 @@ A Go CLI for WhatsApp, inspired by [clacks](https://github.com/downstairs-dawgs/
 
 [Read the spec for 0.1, **Nothing much**.](spec.md)
 
+## Install
+
+Download the [latest release](https://github.com/downstairs-dawgs/updawg/releases/latest) for macOS (`darwin`) or Linux and your CPU (`arm64` or `amd64`). Verify the archive against `checksums.txt`, unpack it and put `updawg` on your PATH. Run `updawg --version` to check the installed version.
+
+With Go 1.26 or newer, install a specific release from source.
+
+```sh
+go install github.com/downstairs-dawgs/updawg/cmd/updawg@v0.1.0
+```
+
+After upgrading, restart each managed daemon and run `updawg skill --check`.
+
 ## Offline demo
 
 With Go 1.26 or newer, run `sh scripts/smoke.sh`. It builds the binary, starts a daemon and scripted bot, verifies a conversation across a restart and removes the test context. No phone or credentials required.
@@ -76,7 +88,7 @@ Verify `mentions` in the preview before sending. Repeat `--mention` for multiple
 
 ## Agent skill
 
-Run `go install ./cmd/updawg`, then install the skill for your client. Start a new session and ask “Use updawg to check my WhatsApp connection.” Installing the skill leaves automatic replies off.
+Install the skill for your client. Start a new session and ask “Use updawg to check my WhatsApp connection.” Installing the skill leaves automatic replies off.
 
 ```sh
 updawg skill -m antigravity
@@ -94,6 +106,8 @@ updawg skill -m claude
 | `claude` | `~/.claude/skills` | `.claude/skills` |
 | `codex` | `~/.codex/skills` | `.codex/skills` |
 | `github` | `~/.copilot/skills` | `.github/skills` |
+
+`updawg skill --check` compares project and global bundles with the running binary. Select one with `-m MODE` or `-o DIR`. Each result includes the expected hash, `current` and any mismatch. Commands warn on stderr when installed skills differ. Review local edits before refreshing with `updawg skill -m MODE --force`.
 
 Modes create an `updawg` subdirectory. Use `-o DIR` for an exact destination. Add `--force` to upgrade an existing bundle.
 
