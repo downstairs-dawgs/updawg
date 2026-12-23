@@ -49,13 +49,13 @@ Build a fresh [Cobra](https://github.com/spf13/cobra) tree in `internal/cli`. Re
 | `search -q TEXT [TARGET]` | Rank local SQLite FTS5 matches. Filter by `--from`, `--after` and `--before` using RFC 3339 timestamps for time bounds. |
 | `react TARGET -m ID` | Use `-e EMOJI` or `--remove`. Resolve the original sender in groups. |
 | `listen CHAT` | Wait for one inbound message. Support `--continuous`, `--timeout SECONDS`, `--from`, `--reply-to` and `--after CURSOR`. Emit a resume cursor per match. |
-| `skill` | Print the agent skill or install via `--mode` for Codex or Claude, globally or per project. Track versions. Require `--force` to replace. |
+| `skill` | Print the embedded skill. Install with `-m/--mode` ([destinations](README.md#agent-skill)) or `-o/--outdir DIR`. Return the path and content hash. Require `-f/--force` to replace bundle files. Preserve unrelated files. |
 
 **Targets.** Choose one known DM (`-u/--user @maya`) or group (`-c/--channel '#ride'`). Accept exact WhatsApp IDs and verified international numbers for DMs. `listen` takes the chat positionally. Reject ambiguous targets and missing, deleted or cross-chat quotes. Support offline `--dry-run` for sends and reactions.
 
 **Reads.** Work offline without sending receipts. Return `source.coverage` and `source.last_sync_at`. Never assume complete history. Default to 20 results, maximum 100 (`-l/--limit`). Sort each page by time with `--order asc|desc`, newest first by default. Bind read and search cursors to context and query. Reject stale cursors.
 
-**Output.** Write JSON to stdout or `-o/--outfile`. Stream newline-delimited JSON. Send errors and diagnostics to stderr. Help, version and printed skills use plain text.
+**Output.** Write JSON to stdout. Messaging commands may redirect it with `-o/--outfile`. Stream newline-delimited JSON. Send errors and diagnostics to stderr. Help, version and printed skills use plain text.
 
 ```json
 {"v":1,"context":"dawg","data":{"chat_id":"C1","id":"M1","state":"accepted"}}

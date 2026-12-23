@@ -1,0 +1,4 @@
+interface:
+  display_name: "updawg"
+  short_description: "Read, search, and send WhatsApp messages"
+  default_prompt: "Use $updawg to check my WhatsApp connection and summarize the latest messages in a chat I specify."

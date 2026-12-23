@@ -83,7 +83,7 @@ func Root() *cobra.Command {
 		o.root = path
 		return nil
 	}
-	r.AddCommand(o.config(), o.directory(), o.demo(), o.bots(), o.daemon())
+	r.AddCommand(o.config(), o.directory(), o.demo(), o.bots(), o.daemon(), o.skill())
 	o.live(r)
 	for _, verb := range []string{"read", "search", "recent", "chats"} {
 		r.AddCommand(o.read(verb))

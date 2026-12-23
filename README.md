@@ -41,6 +41,29 @@ Send a greeting to that number from another phone. In another terminal, run `./u
 
 Remove `--dry-run` to send. Stop the daemon before `auth logout -C dawg`. Logout retains local history. This prototype captures new text while connected. It skips history imports, disappearing messages and view-once content. Use a short `-D` path if the system rejects the Unix socket path.
 
+## Agent skill
+
+Run `go install ./cmd/updawg`, then install the skill for your client. Start a new session and ask “Use updawg to check my WhatsApp connection.” Installing the skill leaves automatic replies off.
+
+```sh
+updawg skill -m antigravity
+updawg skill -m universal     # Shared by Codex, Gemini CLI and GitHub Copilot
+updawg skill -m claude
+```
+
+`updawg skill` prints the instructions. Choose one install mode per client. Append `-project` to install under the current directory or `-global` to install under your home directory. Only `github` defaults to project scope.
+
+| Mode | Global | Project |
+| --- | --- | --- |
+| `antigravity` | `~/.gemini/config/skills` | `.agents/skills` |
+| `universal` | `~/.agents/skills` | `.agents/skills` |
+| `gemini` | `~/.gemini/skills` | `.gemini/skills` |
+| `claude` | `~/.claude/skills` | `.claude/skills` |
+| `codex` | `~/.codex/skills` | `.codex/skills` |
+| `github` | `~/.copilot/skills` | `.github/skills` |
+
+Modes create an `updawg` subdirectory. Use `-o DIR` for an exact destination. Add `--force` to upgrade an existing bundle.
+
 ## Background service
 
 Install a stable binary with `go install ./cmd/updawg`. If `updawg serve` is running in a terminal, stop it with Ctrl+C first. Pairing survives shutdown.
